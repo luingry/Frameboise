@@ -51,6 +51,7 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 **Overall**
 
 - R17. Ultra light. Rust is acceptable where its advantage is very large, with the same interface and features.
+- R18. Files as small as possible with no perceptible loss of quality: images, video and GIF.
 
 ## 2. Decisions
 
@@ -88,8 +89,10 @@ These are single short runs, enough to choose a design, not benchmarks. The game
 | Recording files | Written straight to `Videos\Frameboise` (configurable). After stopping, a card offers Open, Copy file, Save as and Delete. |
 | Ctrl + C in the editor | Copies and keeps the editor open. A setting closes it after copying (off by default). |
 | Audio | Not in the request, but expected in game video: system sound on, microphone off, both switchable. GIF has none. |
+| File size (R18) | Quality is fixed at "no visible difference" and size is what gets minimized, never the reverse. Targets and techniques in 4.8. |
+| Video codec | H.264 by default, because it plays and uploads everywhere. A **Smaller files (HEVC)** setting appears when the GPU supports it, with a note that some browsers and apps do not play it. |
 | Undo and redo | Added: an editor with stacked elements needs it. |
-| Not in scope | Cloud upload, OCR, scrolling capture, webcam, instant replay buffer, rotation of elements, HEVC/AV1 output. |
+| Not in scope | Cloud upload, OCR, scrolling capture, webcam, instant replay buffer, rotation of elements, AV1 output. |
 
 ## 3. Architecture
 
@@ -238,7 +241,7 @@ The classic style is a straight shaft with a plain triangular head. Dashed and d
 
 - Render at image resolution, whatever the zoom, through the same drawing code as the screen.
 - Clipboard: `PNG` and `CF_DIBV5`, with retries while another app holds it. Confirm with a short in-window message.
-- Save: system save dialog, PNG by default, JPEG optional, last folder remembered. Name: `Frameboise 2026-12-26 14.03.22.png`. Write to a temporary file, then rename.
+- Save: system save dialog, PNG by default, JPEG optional, last folder remembered. Saved files use the compact encoder in 4.8; the clipboard uses the fast one. Name: `Frameboise 2026-12-26 14.03.22.png`. Write to a temporary file, then rename.
 - Closing with edits that were neither copied nor saved asks once, inside the window.
 
 ### 4.4 Recording interface
@@ -266,11 +269,11 @@ Events: `started`, `progress` (once per second), `warning`, `stopped` (path, dur
 
 1. Copy the region to a pool of 4 to 6 GPU textures. If the pool is full, drop the frame and count it; never queue without limit or stall the game.
 2. Convert to NV12 (BT.709, limited range) and scale with the D3D11 video processor. Even dimensions.
-3. Encode with the vendor's asynchronous H.264 encoder through Media Foundation, on the same D3D11 device, with no copy to system memory. High profile, quality-based rate control, no B-frames, a keyframe every 2 s.
+3. Encode with the vendor's asynchronous H.264 encoder through Media Foundation, on the same D3D11 device, with no copy to system memory. High profile and constant quality, so a still screen spends almost nothing and motion gets what it needs. Compression settings in 4.8.
 4. Try NVIDIA, AMD and Intel through one code path. Without hardware, use Microsoft's software encoder at up to 30 fps and send a `warning`.
 5. Timestamps come from the capture (QPC). Variable frame rate, capped at the chosen fps, with at least one frame per second.
 
-**MP4 that is ready when it stops.** Write it as OBS's Hybrid MP4 does: fragments during recording, so a crash loses at most the last 2 s; on stop, append a complete `moov` index and turn the placeholder at the start into one large `mdat` header that covers the fragments. Players see an ordinary MP4 and nothing is copied, so the time does not depend on the length. The muxer is ours, for H.264 and AAC only. References: [OBS article](https://obsproject.com/blog/obs-studio-hybrid-mp4) and [pull request](https://github.com/obsproject/obs-studio/pull/10608); confirm the byte layout there before writing it. OBS is GPL: learn the format, do not copy code. If this stalls, a Media Foundation sink writer with plain MP4 also finishes quickly but loses the file on a crash.
+**MP4 that is ready when it stops.** Write it as OBS's Hybrid MP4 does: a fragment every 2 s during recording, so a crash loses at most that; on stop, append a complete `moov` index and turn the placeholder at the start into one large `mdat` header that covers the fragments. Players see an ordinary MP4 and nothing is copied, so the time does not depend on the length. The muxer is ours, for H.264 and AAC only. References: [OBS article](https://obsproject.com/blog/obs-studio-hybrid-mp4) and [pull request](https://github.com/obsproject/obs-studio/pull/10608); confirm the byte layout there before writing it. OBS is GPL: learn the format, do not copy code. If this stalls, a Media Foundation sink writer with plain MP4 also finishes quickly but loses the file on a crash.
 
 **GIF.** No GPU encodes GIF, so it is compressed on the CPU while recording and the file only needs its trailer on stop.
 
@@ -279,9 +282,10 @@ Events: `started`, `progress` (once per second), `warning`, `stopped` (path, dur
 - If it falls behind, extend the previous frame's delay instead of queuing.
 - Rates that GIF can represent exactly: 10, 20 (default), 25 fps. Width up to 1280 px by default; original size optional.
 - No dithering by default: sharper and smaller for interfaces. A setting enables it.
+- Size techniques in 4.8.
 - The pill shows the size growing, because GIF files get large.
 
-**Audio.** WASAPI loopback and microphone, event-driven, mixed to 48 kHz stereo, AAC at 192 kbps. Loopback is silent when nothing plays: fill the gap so sound stays in sync.
+**Audio.** WASAPI loopback and microphone, event-driven, mixed to 48 kHz stereo, AAC at 160 kbps. Loopback is silent when nothing plays: fill the gap so sound stays in sync.
 
 ### 4.6 Games (R4)
 
@@ -297,11 +301,29 @@ Events: `started`, `progress` (once per second), `warning`, `stopped` (path, dur
 
 ### 4.7 Settings and module page
 
-Settings tab: the three shortcuts (with conflict detection and an explanation when Windows owns the key), recognize elements, full-screen game behavior, close after copying, recording folder, fps (30, 60), quality, pointer, system sound, microphone, countdown, GIF rate and width.
+Settings tab: the three shortcuts (with conflict detection and an explanation when Windows owns the key), recognize elements, full-screen game behavior, close after copying, recording folder, fps (30, 60), quality (Balanced by default, High), smaller files (HEVC), pointer, system sound, microphone, countdown, GIF rate and width.
 
 If the user picks plain `PrtSc` while Windows owns it, explain it and offer to open the Windows keyboard settings page. Do not change that setting for them.
 
 Page: three large actions with their shortcuts and the recent recordings. Tray menu: Screenshot, Record video, Record GIF, Open recordings folder.
+
+### 4.8 Small files, same quality (R18)
+
+"No perceptible loss" needs a number, so tune against these and confirm by eye at 100% zoom, on text and on motion:
+
+| Output | Quality floor | How it gets small |
+|---|---|---|
+| PNG | Lossless, pixel-identical | Drop the alpha channel when opaque. Use an indexed palette when the image has 256 colors or fewer, common in interfaces. Choose the best filter per row and compress at the highest level. Off the UI thread, within 1 s for 2560x1080 |
+| JPEG (optional) | Quality 90 | Offered for photos and games, where PNG is large. Never the default: it smears text |
+| MP4 | VMAF 95 or more on average, 90 or more at the 1st percentile, against a lossless capture | Constant quality with a peak limit, variable frame rate, B-frames with references, adaptive quantization, look-ahead when offered, keyframes up to 5 s apart |
+| GIF | No visible banding or trails at 100% | Only changed pixels: tight rectangle, unchanged pixels transparent, identical frames merged into a longer delay, one shared palette while it fits, small differences between frames ignored below a visible threshold |
+
+- **Calibrate, do not guess.** Capture four lossless clips once (text and scrolling, a browser, a game, a video playing) and sweep the quality value for H.264 and HEVC. Keep the smallest file that meets the floor, and record the table here. The clips stay out of the repository.
+- **B-frames** need decode and composition times in the muxer (`ctts`). Design `mp4.rs` for them from the start.
+- **Fragments and keyframes are separate.** Fragments stay at 2 s for crash safety while keyframes go up to 5 s apart. Check that an unfinalized file still opens; if it does not, align both at 2 s and note the size cost.
+- **Hardware encoders compress less than slow software ones.** Do not re-encode after stopping to win that back: it would break R15. A later, optional "Compress" button on the result card could, at the user's request.
+- **Encoder control.** Media Foundation may not expose every option above for each vendor. Check it in probe (b). If NVIDIA's encoder is held back, consider its native API, whose library ships with the driver, and bring the measured gain to the owner before adding that path.
+- **Resolution** stays original for video. Reducing it is a visible loss, so it is only ever the user's choice.
 
 ## 5. Phases
 
@@ -310,7 +332,7 @@ Every phase ends with `scripts/build.ps1` passing, snapshots reviewed, `ERRORS.m
 **0. Scaffold and probes.** Projects, scripts, DevHost, `engine/rust-toolchain.toml` pinned to `stable-x86_64-pc-windows-msvc` (see `ERRORS.md`), static CRT, release profile tuned for size. Probes, thrown away afterwards:
 
 - (a) Overlay from the shortcut in a borderless game and in an exclusive one: what GDI returns, what `SHQueryUserNotificationState` says, whether the game minimizes. *Needs the owner's PC and a game.*
-- (b) The engine records 30 s through Media Foundation at 60 fps; measure CPU and memory against the budget.
+- (b) The engine records 30 s through Media Foundation at 60 fps; measure CPU and memory against the budget, and list which compression options of 4.8 the encoder accepts.
 - (c) `Ctrl+PrtSc`, `Shift+PrtSc` and `Ctrl+Shift+PrtSc` register and arrive on Windows 11.
 
 *Done when each probe has a written answer here and decisions are corrected if needed.*
@@ -319,15 +341,15 @@ Every phase ends with `scripts/build.ps1` passing, snapshots reviewed, `ERRORS.m
 
 **2. Capture and overlay.** 4.1, with the window provider only. *Done when screenshots of a window, a free area and a monitor are pixel-exact with mixed DPI, and the timing budget holds.*
 
-**3. Editor core.** Window, zoom, pan, state, undo, selection handles, copy, save, with the rectangle as the first element. *Done when draw, move, resize, undo, copy and paste into another app work, and the exported pixels match the screen.*
+**3. Editor core.** Window, zoom, pan, state, undo, selection handles, copy, save, with the rectangle as the first element. *Done when draw, move, resize, undo, copy and paste into another app work, the exported pixels match the screen, and the saved PNG is lossless and no larger than the one WPF's encoder writes.*
 
 **4. Tools.** The rest of 4.3. *Done when every row of the tool table works with its wheel, options, reselection and resizing, and a snapshot sheet shows every arrow, outline, step, text and blur.*
 
 **5. Detection.** UIA and visual providers. *Done when Explorer, a browser, an Electron app, a WPF app and a game screenshot give sensible areas, and the overlay never waits for a provider.*
 
-**6. Video.** Engine, muxer, pill, frame, result card. *Done when a 10 minute recording is playable within 300 ms of stopping, opens in Windows Media Player, a browser and one video editor, survives killing the engine, and meets the CPU budget.*
+**6. Video.** Engine, muxer, pill, frame, result card. *Done when a 10 minute recording is playable within 300 ms of stopping, opens in Windows Media Player, a browser and one video editor, survives killing the engine, meets the CPU budget, and the calibration table of 4.8 is filled in and met.*
 
-**7. GIF.** *Done when a 30 s recording is ready within 300 ms of stopping, plays at the right speed in a browser, and memory stays flat.*
+**7. GIF.** *Done when a 30 s recording is ready within 300 ms of stopping, plays at the right speed in a browser, memory stays flat, and the file is no larger than ffmpeg's `palettegen`/`paletteuse` output at the same size and rate, with no visible loss.*
 
 **8. Audio.** *Done when sound stays within 40 ms of the image after 10 minutes, including silent stretches and a change of output device.*
 
@@ -354,7 +376,7 @@ Phases 6 to 8 touch only `engine/` and `Recording/`, so they can run in parallel
 | HDR monitors: washed-out colors | Accept in the first version and detect it. Tone mapping comes later |
 | Antivirus flags an unsigned exe that records the screen | The Winput LAN case is in the host's `ERRORS.md`: show a clear Blocked state instead of failing silently |
 | Editor work slows the shared host UI thread | Heavy work off thread; `FRAMEBOISE_TRACE` reports gaps over 25 ms |
-| Large GIFs | Width limit, visible size, suggestion to use video |
+| Large GIFs | Techniques in 4.8, width limit, visible size, suggestion to use video |
 
 ## 7. Brand
 
