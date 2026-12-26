@@ -17,7 +17,7 @@ Frame + framboise. Written on 2026-12-26 for whoever implements it, with no othe
 | 7 | GIF | Implemented and tested with synthetic frames, to try on the real screen |
 | 8 | Audio | Implemented, to try with real devices |
 | 9 | Games and hardening | Code in place; no case measured in a game yet |
-| 10 | Package, CI, catalog | Package, catalog entry and workflow ready; nothing published |
+| 10 | Package, CI, catalog | **Done**: 0.1.0 published on 2026-12-26 and listed in the SwissTechKnife catalog |
 | 11 | Scrolling screenshot (R25) | Implemented and tested with simulated pages, to try on real applications |
 | 12 | Copy text (R28) | Implemented and tested, to try on real applications |
 
