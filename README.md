@@ -83,7 +83,7 @@ The screen freezes the moment you press the shortcut, so open menus and tooltips
 
 ## The editor
 
-The capture is cut out and pinned over your desktop, where it was, with the controls floating next to it. Drag the picture to move it, or its edges to crop it; the controls fade away meanwhile. Elements can go outside the picture: the copied image grows to include them, over a blurred version of the capture.
+The capture is cut out and pinned over your desktop, where it was, lifted from it by a soft shadow, with the controls floating next to it. Drag the picture to move it, or its edges to crop it; the controls fade away meanwhile. Elements can go outside the picture: the copied image grows to include them, over a blurred version of the capture.
 
 | Tool | Key | Good to know |
 |---|---|---|

@@ -44,6 +44,7 @@ namespace Frameboise.Tests
         {
             ["Clipboard: image as PNG and bitmap, file as a drop"] = Clipboards,
             ["Editor window: copy, the question before losing edits, settings kept"] = EditorWindows,
+            ["Editor window: comes off the screen with a fade and a shadow"] = Arriving,
             ["Editor window: the controls leave while the area moves"] = MovingArea,
             ["Editor window: in place, saves by itself where the settings say"] = SavingInPlace,
             ["Module: idle uses no processor, timer or process"] = Idle,
@@ -324,6 +325,63 @@ namespace Frameboise.Tests
             editor.Open(() => painted = true);
             WaitFor(() => painted, "painted");
             return editor;
+        }
+
+        private static void Arriving()
+        {
+            using (var owner = new HotkeyWindow())
+            {
+                bool animated = SystemParameters.ClientAreaAnimation;
+                var area = new PixelRect(110, 90, 120, 60);
+                var editor = new EditorWindow(new Shot(Picture(), Place, area, MonitorInfo.All(), DateTime.Now), new SettingsStore(null), owner.Handle, null);
+                EditorCanvas canvas = ((EditorView)editor.Content).Surface.Canvas;
+                double lift = -1, inside = -1;
+                byte[] below = null;
+                // The canvas at a point of the desktop, and how opaque it is there.
+                byte[] Pixel(int x, int y)
+                {
+                    var image = new RenderTargetBitmap(Place.Width, Place.Height, 96 * canvas.Dpi, 96 * canvas.Dpi, System.Windows.Media.PixelFormats.Pbgra32);
+                    image.Render(canvas);
+                    var pixel = new byte[4];
+                    image.CopyPixels(new Int32Rect(x - Place.Left, y - Place.Top, 1, 1), pixel, 4, 0);
+                    return pixel;
+                }
+                double At(int x, int y) => Pixel(x, y)[3] / 255.0;
+                editor.Show(); // laid out and drawn before: what it holds back must go again
+                editor.Hide();
+                editor.Open(() =>
+                {
+                    lift = canvas.Lift;
+                    below = Pixel(150, area.Bottom + 3);
+                    inside = At(150, 110);
+                });
+                WaitFor(() => lift >= 0, "painted");
+                if (animated)
+                {
+                    Check(lift < 0.5, "the shadow is not there at first");
+                    var source = new byte[4];
+                    new FormatConvertedBitmap(Picture(), System.Windows.Media.PixelFormats.Bgra32, null, 0).CopyPixels(new Int32Rect(150 - Place.Left, area.Bottom + 3 - Place.Top, 1, 1), source, 4, 0);
+                    System.Windows.Media.Color dim = Theme.Color("Color.Pick.Dim");
+                    double expected = source[1] * (1 - dim.A / 255.0) + dim.G * dim.A / 255.0;
+                    Check(below[3] == 255 && Math.Abs(below[1] - expected) < 4, $"the picker's screen still is, with nothing over it: {below[1]}, expected {expected:0}");
+                }
+                Equal(1.0, inside, "the picture never blinks");
+                WaitFor(() => canvas.Lift == 1 && At(150, area.Bottom + 3) < 1, "arrived, and the frozen screen gone");
+                double near = At(150, area.Bottom + 3), far = At(150, area.Bottom + 30), beyond = At(150, area.Bottom + 75);
+                Check(near > 0.3 && far > 0 && far < near && beyond == 0, $"a shadow that fades away from the picture: {near:0.00}, {far:0.00}, {beyond:0.00}");
+                Equal(1.0, At(150, 110), "the picture is whole");
+                editor.CloseNow();
+
+                // What was scrolled is not where it was taken: all of it fades in.
+                double opacity = -1;
+                editor = new EditorWindow(Shot.Tall(Picture(), area, MonitorInfo.All()[0], DateTime.Now), new SettingsStore(null), owner.Handle, null);
+                canvas = ((EditorView)editor.Content).Surface.Canvas;
+                editor.Open(() => opacity = canvas.Opacity);
+                WaitFor(() => opacity >= 0, "painted");
+                Check(!animated || opacity < 0.5, "a tall picture begins invisible");
+                WaitFor(() => canvas.Opacity == 1, "and appears");
+                editor.CloseNow();
+            }
         }
 
         private static void MovingArea()

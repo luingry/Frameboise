@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,12 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.2.0",
+      "notes": [
+        "A new screenshot comes off the screen: it appears with a short fade and a deeper shadow around it."
+      ]
+    },
     {
       "version": "0.1.0",
       "notes": [

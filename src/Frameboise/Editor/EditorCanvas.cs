@@ -49,6 +49,8 @@ namespace Frameboise.Editor
         private PixelRect _blurredSheet;
         private bool _behindShown;
         private AnimationClock _behindFade;
+        private bool _held;              // before the first frame: what sets the picture apart from the screen is not there yet
+        private AnimationClock _lift;    // its fade
         // What each of these was last drawn for. Drawing one again, even the same, repaints all of the screen it covers.
         private Rect _shadowDone = Rect.Empty;
         private Rect _catchDone = Rect.Empty;
@@ -168,27 +170,65 @@ namespace Frameboise.Editor
             Place();
         }
 
-        /// <summary>Begins with the frozen, dimmed screen of the picker around the area.</summary>
-        public void HoldScreen()
+        /// <summary>How the first frame looks, before <see cref="Arrive"/>.</summary>
+        /// <param name="inPlace">
+        /// The picture is where it was taken: begins as the picker left it, with the frozen, dimmed screen around the area.
+        /// Otherwise there is nothing to continue from, and it begins invisible.
+        /// </param>
+        public void Hold(bool inPlace)
         {
+            if (!inPlace)
+            {
+                Opacity = 0;
+                return;
+            }
+            _held = true;
+            DrawLifted();
             using (DrawingContext dc = _backdrop.RenderOpen())
             {
                 DrawScreen(dc);
             }
         }
 
-        /// <summary>That screen fades and leaves the live one in view.</summary>
-        public void LeaveScreen()
+        /// <summary>
+        /// The picture comes off the screen. In place, its own pixels are already in view and fading them would blink: the
+        /// frozen screen around them fades out, and the shadow and the handles fade in.
+        /// </summary>
+        public void Arrive()
         {
-            AnimationClock fade = new DoubleAnimation(1, 0, Theme.Duration("Motion.Normal")).CreateClock();
-            fade.Completed += (s, e) => _backdrop.RenderOpen().Close();
+            var appear = new DoubleAnimation(0, 1, Theme.Duration("Motion.Lift"));
+            if (!_held)
+            {
+                BeginAnimation(OpacityProperty, appear);
+                return;
+            }
+            _held = false;
+            _lift = appear.CreateClock();
+            DrawLifted();
+            AnimationClock leave = new DoubleAnimation(1, 0, appear.Duration).CreateClock();
+            leave.Completed += (s, e) => _backdrop.RenderOpen().Close();
             using (DrawingContext dc = _backdrop.RenderOpen())
             {
-                dc.PushOpacity(1, fade);
+                dc.PushOpacity(1, leave);
                 DrawScreen(dc);
                 dc.Pop();
             }
         }
+
+        /// <summary>Again, now with another opacity.</summary>
+        private void DrawLifted()
+        {
+            _shadowDone = Rect.Empty;
+            _frameDone = default;
+            DrawShadow();
+            DrawFrame();
+        }
+
+        /// <summary>What is drawn until the clock's first tick, which comes one frame after it is made: not a flash of all of it.</summary>
+        private double LiftBase => _held || _lift != null ? 0 : 1;
+
+        /// <summary>How far the shadow has come in, from 0 to 1.</summary>
+        internal double Lift => _held ? 0 : _lift == null ? 1 : _lift.CurrentProgress ?? 0;
 
         // ═══ Moving the picture ═══
 
@@ -432,7 +472,9 @@ namespace Frameboise.Editor
             _shadowDone = picture;
             using (DrawingContext dc = _shadow.RenderOpen())
             {
+                dc.PushOpacity(LiftBase, _lift);
                 _shadowPaint.Draw(dc, picture);
+                dc.Pop();
             }
         }
 
@@ -456,7 +498,9 @@ namespace Frameboise.Editor
                 CornerMarks.DrawFrame(dc, Area, new Rect(RenderSize));
                 if (_controller.CanFrame)
                 {
+                    dc.PushOpacity(LiftBase, _lift);
                     DrawHandles(dc, Middles(_controller.FrameHandles));
+                    dc.Pop();
                 }
             }
         }

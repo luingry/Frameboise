@@ -1,5 +1,12 @@
 # Errors and solutions
 
+## 2026-12-26: something that should fade in shows whole for one frame first
+
+- **Symptom:** the shadow of a new screenshot was at full strength in the frame before its fade began.
+- **Cause:** `DrawingContext.PushOpacity(value, clock)` draws `value` until the clock's first tick. A clock made inside `CompositionTarget.Rendering` ticks only in the next frame.
+- **Fix:** `value` is where the fade starts (`EditorCanvas.LiftBase`), not where it ends. Once it is over, the clock keeps the final value.
+- **Prevention:** the window test `comes off the screen with a fade and a shadow` compares a pixel under the shadow in that first frame.
+
 ## 2026-12-26: the engine refuses a picture sent through stdin (`invalid_args`), only from some consoles
 
 - **Symptom:** `frameboise-engine.exe text` answered "not a picture that can be read" when the tests ran in a UTF-8 console, and worked from a process with no console.

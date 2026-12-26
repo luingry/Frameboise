@@ -36,10 +36,10 @@
     <!-- A picture taller than the monitor opens reduced: never narrower than this, and with room above for the controls. -->
     <sys:Double x:Key="Editor.TallWidth">360</sys:Double>
     <sys:Double x:Key="Editor.TallTop">136</sys:Double>
-    <!-- Around the picture pinned over the desktop. -->
-    <sys:Double x:Key="Editor.ShadowReach">28</sys:Double>
-    <sys:Double x:Key="Editor.ShadowDrop">4</sys:Double>
-    <sys:Double x:Key="Editor.ShadowOpacity">0.55</sys:Double>
+    <!-- Lifts the picture from the desktop. No wider than needed: where there is shadow, the mouse does not reach what is behind. -->
+    <sys:Double x:Key="Editor.ShadowReach">44</sys:Double>
+    <sys:Double x:Key="Editor.ShadowDrop">8</sys:Double>
+    <sys:Double x:Key="Editor.ShadowOpacity">0.7</sys:Double>
     <!-- Not visible, but not transparent either: Windows gives the mouse to the window that painted it. -->
     <SolidColorBrush x:Key="Brush.Editor.Catch" Color="#01000000" po:Freeze="True" />
     <sys:Double x:Key="Editor.Handle">9</sys:Double>
@@ -79,6 +79,8 @@
     <sys:Double x:Key="Scroll.NoteHeight">34</sys:Double>
 
     <!-- ═══ Motion ═══ -->
+    <!-- A new screenshot coming off the screen. -->
+    <Duration x:Key="Motion.Lift">0:0:0.3</Duration>
     <!-- The value next to the pointer after a wheel notch: stays, then fades. One animation, no timer. -->
     <Duration x:Key="Motion.Hud">0:0:0.9</Duration>
     <Duration x:Key="Motion.Toast">0:0:2.2</Duration>

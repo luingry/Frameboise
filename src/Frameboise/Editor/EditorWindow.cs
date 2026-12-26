@@ -109,10 +109,7 @@ namespace Frameboise.Editor
         /// <param name="painted">Called once it is on the screen, over the very pixels it was taken from.</param>
         public void Open(Action painted)
         {
-            if (!_shot.IsTall)
-            {
-                _view.Surface.Canvas.HoldScreen();
-            }
+            _view.Surface.Canvas.Hold(inPlace: !_shot.IsTall);
             Cover(_shot.Window, painted);
         }
 
@@ -148,17 +145,14 @@ namespace Frameboise.Editor
             }
             else if (!_arrived)
             {
-                _view.Surface.Canvas.HoldScreen(); // the scale was not known before
+                _view.Surface.Canvas.Hold(inPlace: true); // the scale was not known before
             }
         }
 
         protected override void OnPainted()
         {
             _arrived = true;
-            if (!_shot.IsTall)
-            {
-                _view.Surface.Canvas.LeaveScreen();
-            }
+            _view.Surface.Canvas.Arrive();
         }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)

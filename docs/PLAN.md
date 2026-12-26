@@ -17,7 +17,7 @@ Frame + framboise. Written on 2026-12-26 for whoever implements it, with no othe
 | 7 | GIF | Implemented and tested with synthetic frames, to try on the real screen |
 | 8 | Audio | Implemented, to try with real devices |
 | 9 | Games and hardening | Code in place; no case measured in a game yet |
-| 10 | Package, CI, catalog | **Done**: 0.1.0 published on 2026-12-26 and listed in the SwissTechKnife catalog |
+| 10 | Package, CI, catalog | **Done**: 0.1.0 published on 2026-12-26 and listed in the SwissTechKnife catalog, which takes later versions by itself |
 | 11 | Scrolling screenshot (R25) | Implemented and tested with simulated pages, to try on real applications |
 | 12 | Copy text (R28) | Implemented and tested, to try on real applications |
 
@@ -55,6 +55,7 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R26. (2026-12-26) On the module page, the four functions take one row each: icon, name and text, shortcut. Nothing is cut off.
 - R27. (2026-12-26) At most 50 MB of memory while running, as Task Manager shows it. What has not been used for two minutes is let go, and opening must stay imperceptible.
 - R28. (2026-12-26) Light text recognition: copy the text of a screenshot, or of the area being chosen.
+- R29. (2026-12-26) A new screenshot appears with a fade of about 300 ms and a shadow around it, as if it came off the screen.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -203,7 +204,7 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 ### 4.3 Editor (R5 to R14)
 
-**Window.** Borderless and transparent, over every monitor the area touches, showing only the cut-out area, in the same place and at 100%. The picker stays up until the editor's first frame is painted, so nothing blinks. The base image is all of those monitors and the area is its crop, so it can be moved or enlarged later. It stays on top of other applications, except when it covers at least 90% of a monitor, a question is open or a full-screen game is in front; then it goes right behind, with the edits kept. One editor at a time: a new capture closes it, or asks when there are edits.
+**Window.** Borderless and transparent, over every monitor the area touches, showing only the cut-out area, in the same place and at 100%. The picker stays up until the editor's first frame is painted, so nothing blinks. That frame is what the picker showed; then, in 300 ms (`Motion.Lift`), the frozen screen around the area fades out while the shadow and the handles fade in. The area's own pixels do not fade: they are already in view, and it would blink. A scrolling screenshot opens somewhere else, so all of it fades in. The base image is all of those monitors and the area is its crop, so it can be moved or enlarged later. It stays on top of other applications, except when it covers at least 90% of a monitor, a question is open or a full-screen game is in front; then it goes right behind, with the edits kept. One editor at a time: a new capture closes it, or asks when there are edits.
 
 **State.** `EditorState` is immutable: base image, crop rectangle, ordered list of elements. An edit creates a new state; undo and redo are a stack of states. The base image is never modified, so every edit stays reversible, crop and blur included.
 

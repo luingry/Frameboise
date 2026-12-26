@@ -153,6 +153,20 @@ namespace Frameboise.DevHost
                 }
             }
 
+            // Coming off the screen: as the picker left it, on the way, and there.
+            controller = new EditorController(EditorState.For(SamplePicture.Desktop()).WithCrop(places["editor-8-small-above"]), new FrameboiseSettings().Tools);
+            using (Host(View(controller, out EditorView arriving), Desk.Width, Desk.Height))
+            {
+                arriving.Surface.Canvas.Hold(inPlace: true);
+                Pump(700);
+                Save(arriving, "editor-15-arriving-1", 1);
+                arriving.Surface.Canvas.Arrive();
+                Pump(120);
+                Save(arriving, "editor-15-arriving-2", 1);
+                Pump(500);
+                Save(arriving, "editor-15-arriving-3", 1);
+            }
+
             // Annotations that leave the area, and what Copy makes of them.
             controller = new EditorController(EditorState.For(SamplePicture.Desktop()).WithCrop(new PixelRect(868, 508, 670, 380)), new FrameboiseSettings().Tools);
             controller.SetTool(ToolKind.Rectangle);
