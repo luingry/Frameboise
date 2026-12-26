@@ -1,0 +1,200 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options">
+    <!--
+        Frameboise brand mark. Single source of truth for the logo: the module renders it as vector and
+        scripts/render-brand.ps1 rasterizes the same drawings into the .ico, the PNGs and the catalog tile.
+
+        Concept: frame + framboise. A raspberry made of drupelets (pixels) with one rectangular piece
+        selected, lifted out and framed by capture corners: the product's one gesture.
+        Grid: 256 x 256. Berry centre x118, drupelets r17.5 on a 30 x 26 hexagonal grid. The cut is the
+        rectangle x118.. y105..183; the piece is clipped at x124 and moved by (24,8).
+        Brand.Small* is the same idea with fewer, larger drupelets and heavier corners, for 32 px and below.
+    -->
+
+    <!-- Palette -->
+    <LinearGradientBrush x:Key="Brand.BadgeBrush" StartPoint="0,0" EndPoint="0,1" po:Freeze="True">
+        <GradientStop Color="#2B2825" Offset="0" />
+        <GradientStop Color="#161514" Offset="1" />
+    </LinearGradientBrush>
+    <RadialGradientBrush x:Key="Brand.BerryBrush" Center="0.4,0.35" GradientOrigin="0.4,0.35" RadiusX="0.75" RadiusY="0.75" po:Freeze="True">
+        <GradientStop Color="#F0527F" Offset="0" />
+        <GradientStop Color="#B51E50" Offset="1" />
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="Brand.PieceBrush" Center="0.4,0.35" GradientOrigin="0.4,0.35" RadiusX="0.75" RadiusY="0.75" po:Freeze="True">
+        <GradientStop Color="#FF86A4" Offset="0" />
+        <GradientStop Color="#E8386C" Offset="1" />
+    </RadialGradientBrush>
+    <SolidColorBrush x:Key="Brand.BerryShadeBrush" Color="#7E1238" po:Freeze="True" />
+    <SolidColorBrush x:Key="Brand.PieceShadeBrush" Color="#A81C4C" po:Freeze="True" />
+    <SolidColorBrush x:Key="Brand.BerryLightBrush" Color="#BFFFC2D2" po:Freeze="True" />
+    <SolidColorBrush x:Key="Brand.PieceLightBrush" Color="#BFFFE3EA" po:Freeze="True" />
+    <LinearGradientBrush x:Key="Brand.LeafBrush" StartPoint="0,0" EndPoint="1,1" po:Freeze="True">
+        <GradientStop Color="#9CCB6B" Offset="0" />
+        <GradientStop Color="#4E8A3C" Offset="1" />
+    </LinearGradientBrush>
+    <Pen x:Key="Brand.StemPen" Brush="#6FA64E" Thickness="9" StartLineCap="Round" EndLineCap="Round" po:Freeze="True" />
+    <Pen x:Key="Brand.CornerPen" Brush="#FBF3E6" Thickness="8" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" po:Freeze="True" />
+    <Pen x:Key="Brand.SmallStemPen" Brush="#7DB658" Thickness="14" StartLineCap="Round" EndLineCap="Round" po:Freeze="True" />
+    <Pen x:Key="Brand.SmallCornerPen" Brush="#FBF3E6" Thickness="16" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" po:Freeze="True" />
+
+    <!-- Berry and piece share the drupelet positions; only the brushes and the clip differ. -->
+    <DrawingCollection x:Key="Brand.BerryDrupelets" po:Freeze="True">
+        <GeometryDrawing Brush="{StaticResource Brand.BerryShadeBrush}" Geometry="M64,102 C78,82 158,82 172,102 C190,122 168,184 137,202 Q118,212 99,202 C68,184 46,122 64,102 Z" />
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="73,92" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="103,92" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="133,92" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="163,92" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="58,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="88,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="118,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="148,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="178,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="73,144" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="103,144" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="133,144" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="163,144" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="88,170" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="118,170" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="148,170" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="103,196" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="133,196" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryLightBrush}"><GeometryDrawing.Geometry><GeometryGroup FillRule="Nonzero">
+            <EllipseGeometry Center="68,86" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="98,86" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="128,86" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="158,86" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="53,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="83,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="113,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="143,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="173,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="68,138" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="98,138" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="128,138" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="158,138" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="83,164" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="113,164" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="143,164" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="98,190" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="128,190" RadiusX="4" RadiusY="4" />
+        </GeometryGroup></GeometryDrawing.Geometry></GeometryDrawing>
+    </DrawingCollection>
+    <DrawingCollection x:Key="Brand.PieceDrupelets" po:Freeze="True">
+        <GeometryDrawing Brush="{StaticResource Brand.PieceShadeBrush}" Geometry="M64,102 C78,82 158,82 172,102 C190,122 168,184 137,202 Q118,212 99,202 C68,184 46,122 64,102 Z" />
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="73,92" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="103,92" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="133,92" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="163,92" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="58,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="88,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="118,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="148,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="178,118" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="73,144" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="103,144" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="133,144" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="163,144" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="88,170" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="118,170" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="148,170" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="103,196" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="133,196" RadiusX="17.5" RadiusY="17.5" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceLightBrush}"><GeometryDrawing.Geometry><GeometryGroup FillRule="Nonzero">
+            <EllipseGeometry Center="68,86" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="98,86" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="128,86" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="158,86" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="53,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="83,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="113,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="143,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="173,112" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="68,138" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="98,138" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="128,138" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="158,138" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="83,164" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="113,164" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="143,164" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="98,190" RadiusX="4" RadiusY="4" />
+            <EllipseGeometry Center="128,190" RadiusX="4" RadiusY="4" />
+        </GeometryGroup></GeometryDrawing.Geometry></GeometryDrawing>
+    </DrawingCollection>
+    <DrawingCollection x:Key="Brand.SmallBerryDrupelets" po:Freeze="True">
+        <GeometryDrawing Brush="{StaticResource Brand.BerryShadeBrush}" Geometry="M64,102 C78,82 158,82 172,102 C190,122 168,184 137,202 Q118,212 99,202 C68,184 46,122 64,102 Z" />
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="76,96" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="118,96" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="160,96" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="55,132" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="97,132" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="139,132" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="181,132" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="76,168" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="118,168" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="160,168" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="97,202" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.BerryBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="139,202" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+    </DrawingCollection>
+    <DrawingCollection x:Key="Brand.SmallPieceDrupelets" po:Freeze="True">
+        <GeometryDrawing Brush="{StaticResource Brand.PieceShadeBrush}" Geometry="M64,102 C78,82 158,82 172,102 C190,122 168,184 137,202 Q118,212 99,202 C68,184 46,122 64,102 Z" />
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="76,96" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="118,96" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="160,96" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="55,132" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="97,132" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="139,132" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="181,132" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="76,168" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="118,168" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="160,168" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="97,202" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <GeometryDrawing Brush="{StaticResource Brand.PieceBrush}"><GeometryDrawing.Geometry><EllipseGeometry Center="139,202" RadiusX="24" RadiusY="24" /></GeometryDrawing.Geometry></GeometryDrawing>
+    </DrawingCollection>
+
+    <DrawingCollection x:Key="Brand.MarkShapes" po:Freeze="True">
+        <DrawingGroup Children="{StaticResource Brand.BerryDrupelets}" ClipGeometry="F0 M0,0 H256 V256 H0 Z M118,105 H256 V183 H118 Z" />
+        <DrawingGroup>
+            <DrawingGroup.Transform><TranslateTransform X="24" Y="8" /></DrawingGroup.Transform>
+            <DrawingGroup Children="{StaticResource Brand.PieceDrupelets}" ClipGeometry="M124,105 H204 V183 H124 Z" />
+            <GeometryDrawing Pen="{StaticResource Brand.CornerPen}" Geometry="M114,117 V97 H134 M184,97 H204 V117 M204,171 V191 H184 M134,191 H114 V171" />
+        </DrawingGroup>
+        <GeometryDrawing Brush="{StaticResource Brand.LeafBrush}" Geometry="M118,80 C104,60 76,58 58,70 C72,88 98,92 118,80 Z M118,80 C132,60 160,58 178,70 C164,88 138,92 118,80 Z M118,82 C104,90 102,104 110,114 C124,108 128,94 118,82 Z" />
+        <GeometryDrawing Pen="{StaticResource Brand.StemPen}" Geometry="M118,78 Q116,56 130,40" />
+    </DrawingCollection>
+
+    <DrawingCollection x:Key="Brand.SmallMarkShapes" po:Freeze="True">
+        <DrawingGroup Children="{StaticResource Brand.SmallBerryDrupelets}" ClipGeometry="F0 M0,0 H256 V256 H0 Z M112,112 H256 V256 H112 Z" />
+        <DrawingGroup>
+            <DrawingGroup.Transform><TranslateTransform X="20" Y="14" /></DrawingGroup.Transform>
+            <DrawingGroup Children="{StaticResource Brand.SmallPieceDrupelets}" ClipGeometry="M118,118 H200 V196 H118 Z" />
+            <GeometryDrawing Pen="{StaticResource Brand.SmallCornerPen}" Geometry="M180,106 H210 V136 M210,176 V206 H180 M136,206 H106 V176" />
+        </DrawingGroup>
+        <GeometryDrawing Brush="{StaticResource Brand.LeafBrush}" Geometry="M118,84 C100,54 66,52 42,68 C60,94 94,100 118,84 Z M118,84 C136,54 170,52 194,68 C176,94 142,100 118,84 Z" />
+        <GeometryDrawing Pen="{StaticResource Brand.SmallStemPen}" Geometry="M118,80 Q116,54 132,34" />
+    </DrawingCollection>
+
+    <!-- Mark only (transparent), for dark surfaces. -->
+    <DrawingGroup x:Key="Brand.MarkDrawing" po:Freeze="True">
+        <GeometryDrawing Brush="Transparent" Geometry="M0,0 H256 V256 H0 Z" />
+        <DrawingGroup Children="{StaticResource Brand.MarkShapes}"><DrawingGroup.Transform><TranslateTransform X="-4" Y="-4" /></DrawingGroup.Transform></DrawingGroup>
+    </DrawingGroup>
+    <!-- App icon: mark on a dark squircle badge. -->
+    <DrawingGroup x:Key="Brand.LogoDrawing" po:Freeze="True">
+        <GeometryDrawing Brush="{StaticResource Brand.BadgeBrush}"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,256,256" RadiusX="62" RadiusY="62" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <DrawingGroup Children="{StaticResource Brand.MarkShapes}"><DrawingGroup.Transform><TranslateTransform X="-4" Y="-4" /></DrawingGroup.Transform></DrawingGroup>
+    </DrawingGroup>
+    <!-- App icon at 32 px and below. -->
+    <DrawingGroup x:Key="Brand.LogoSmallDrawing" po:Freeze="True">
+        <GeometryDrawing Brush="{StaticResource Brand.BadgeBrush}"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,256,256" RadiusX="62" RadiusY="62" /></GeometryDrawing.Geometry></GeometryDrawing>
+        <DrawingGroup Children="{StaticResource Brand.SmallMarkShapes}"><DrawingGroup.Transform><TranslateTransform X="-2" /></DrawingGroup.Transform></DrawingGroup>
+    </DrawingGroup>
+    <!-- SwissTechKnife catalog tile: full-bleed square, the host rounds the corners itself. -->
+    <DrawingGroup x:Key="Brand.TileDrawing" po:Freeze="True">
+        <GeometryDrawing Brush="{StaticResource Brand.BadgeBrush}" Geometry="M0,0 H256 V256 H0 Z" />
+        <DrawingGroup Children="{StaticResource Brand.MarkShapes}"><DrawingGroup.Transform><TranslateTransform X="-4" Y="-4" /></DrawingGroup.Transform></DrawingGroup>
+    </DrawingGroup>
+
+    <DrawingImage x:Key="Brand.Mark" Drawing="{StaticResource Brand.MarkDrawing}" po:Freeze="True" />
+    <DrawingImage x:Key="Brand.Logo" Drawing="{StaticResource Brand.LogoDrawing}" po:Freeze="True" />
+</ResourceDictionary>

@@ -1,0 +1,17 @@
+# Agent guide
+
+Frameboise is a SwissTechKnife module: screenshot with an annotation editor, plus video and GIF recording of any part of the screen. **Read `docs/PLAN.md` first**: it holds the requirements, the decisions already made and the phases. Update its status table as phases land.
+
+## Conventions
+
+- Code, comments, docs, commit messages and release notes in English. UI text in English (default) and Brazilian Portuguese through one `Strings` table, every key in both; a test fails on a missing translation. Never hardcode UI text.
+- Follow the host's rules: `../SwissTechKnife/AGENTS.md`, `docs/MODULES.md`, `docs/DESIGN_SYSTEM.md`. Host tokens and styles first; the overlay and the editor may add tokens in `src/Frameboise/Theme/Tokens.xaml`. No hard-coded colors, sizes or durations, no solid borders on UI chrome, no native-looking controls, every state change animated. The file save dialog is the one native surface.
+- **Lightness is a feature.** Idle means no timer, no polling, no hook, no child process. Nothing on the UI thread touches disk, UI Automation or an encoder.
+- **Two languages, one boundary.** UI is C#/WPF on .NET Framework 4.8, in the host process. `frameboise-engine.exe` (Rust, `engine/`) records and exists only while it is needed. The engine has no UI; the module has no encoder.
+- Never inject into, hook or read the memory of another process. Capture and shortcuts use only public OS APIs (anti-cheat safety).
+- New packages or crates need the owner's approval. Approved: `Microsoft.Windows.SDK.Contracts` (reference only) and the `windows` crate.
+- Never overwrite a user's file silently, and never log or persist captured pixels outside what the user asked to save.
+- Test harnesses must not drive `SendInput`, the cursor or global hooks on the real desktop without the owner's explicit OK.
+- Logo: edit `src/Frameboise/Theme/Brand.xaml`, then run `scripts/render-brand.ps1`. Never edit the rasters.
+- `.ps1` files stay pure ASCII. Edit UTF-8 files with the file tools, never Windows PowerShell `Set-Content`.
+- Run `powershell -File scripts/build.ps1` before handing off, look at the `--snapshot` images for visual changes, and record non-trivial fixes in `ERRORS.md`.
