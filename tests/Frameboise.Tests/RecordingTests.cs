@@ -192,6 +192,10 @@ namespace Frameboise.Tests
                     }
                 };
             });
+            if (kind == CaptureKind.Video && NoVideoHere(outcome))
+            {
+                return;
+            }
             Check(outcome.Error == null, "error: " + outcome.Error?.Code + " " + outcome.Error?.Message);
             Check(outcome.Stopped != null && File.Exists(path), "the file exists");
             Check(outcome.Stopped.Milliseconds >= 1400 && outcome.Stopped.Milliseconds < 6000, "length: " + outcome.Stopped.Milliseconds);
@@ -202,11 +206,31 @@ namespace Frameboise.Tests
             Equal(new FileInfo(path).Length, outcome.Stopped.Bytes, "reported size");
         }
 
+        /// <summary>GitHub's runners have no graphics card, and nothing that converts video. Anywhere else that is a failure.</summary>
+        private static bool NoVideoHere(Outcome outcome)
+        {
+            bool none = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" && outcome.Error?.Code == "encoder_failed" && outcome.Error.Message.StartsWith("opening the video processor");
+            if (none)
+            {
+                Console.WriteLine("        no graphics card here: MP4 not tested");
+            }
+            return none;
+        }
+
         private static void Discard()
+        {
+            if (!Discard(CaptureKind.Video, "gone.mp4"))
+            {
+                Discard(CaptureKind.Gif, "gone.gif");
+            }
+        }
+
+        /// <summary>False where there is no video.</summary>
+        private static bool Discard(CaptureKind kind, string name)
         {
             string folder = Path.Combine(Root, "discard");
             Directory.CreateDirectory(folder);
-            var request = new RecordRequest { Kind = CaptureKind.Video, Monitor = Main, Area = new PixelRect(0, 0, 320, 240), Path = Path.Combine(folder, "gone.mp4") };
+            var request = new RecordRequest { Kind = kind, Monitor = Main, Area = new PixelRect(0, 0, 320, 240), Path = Path.Combine(folder, name) };
             var changes = new List<bool>();
             Outcome outcome = Play(Installed(), request.Arguments(new FrameboiseSettings { SystemSound = false }) + " --source synthetic", session =>
             {
@@ -224,9 +248,14 @@ namespace Frameboise.Tests
                     }
                 };
             });
+            if (kind == CaptureKind.Video && NoVideoHere(outcome))
+            {
+                return false;
+            }
             Check(changes.SequenceEqual(new[] { true, false }), "paused, then resumed");
             Check(outcome.Error == null && outcome.Stopped == null, "a discard is not an error: " + outcome.Error?.Code);
             Equal(0, Directory.GetFiles(folder).Length, "no file left");
+            return true;
         }
 
         private sealed class Outcome

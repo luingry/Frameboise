@@ -105,6 +105,13 @@
 - **Cause:** the property only reaches a `UIElement`. On a plain visual nothing reads it, and there is no error: pictures always use the linear filter, four times slower than copying pixels.
 - **Fix:** `Ui/PixelVisual` sets `VisualBitmapScalingMode`. A test compares both filters.
 
+## 2026-12-26, CI: `opening the video processor: No such interface supported (0x80004002)`
+
+- **Symptom:** on GitHub's Windows runner every MP4 recording fails with `encoder_failed`; GIFs record.
+- **Cause:** the runner has no graphics card. Windows' software renderer has no `ID3D11VideoDevice`, which converts the picture for the encoder.
+- **Fix:** the tests accept exactly that error, only when `GITHUB_ACTIONS` is set, and test discarding with a GIF there. The README says that MP4 needs a graphics card.
+- **Prevention:** the MP4 path is only tested locally: run `scripts/build.ps1` before a release.
+
 ## CI: `Tests failed.` although every test passed (exit code 0xC000000D)
 
 - **Seen in:** Tamarillo, 2026-10-19. Not yet seen here; the workflow already has the fix.

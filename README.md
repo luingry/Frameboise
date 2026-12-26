@@ -170,6 +170,8 @@ Captures stay on your PC, and only in the files you save or record. Frameboise h
 
 Windows 10 or 11 (64-bit) and SwissTechKnife. .NET Framework 4.8 is already part of Windows.
 
+Recording MP4 needs a graphics card with its driver installed, including the one built into the processor. In a virtual machine without one, only GIF works.
+
 ## For developers
 
 The interface is C#/WPF inside SwissTechKnife. A small Rust program, `frameboise-engine.exe`, records and reads text, and runs only while needed.

@@ -17,6 +17,7 @@ using Frameboise.Editor;
 using Frameboise.Export;
 using Frameboise.Native;
 using Frameboise.Recording;
+using Frameboise.Ui;
 using SwissTechKnife.Sdk;
 using static Frameboise.Tests.Program;
 
@@ -550,7 +551,8 @@ namespace Frameboise.Tests
                     Equal(page.Width, view.Controller.State.Picture.PixelWidth, "width");
                     Check(!view.Controller.State.IsCropped, "all of it is the picture");
                     Rect shown = view.Surface.Canvas.Area;
-                    Check(view.Surface.Canvas.Zoom < 1 && shown.Top >= 0 && shown.Bottom <= view.ActualHeight, "reduced to be all in view: " + shown);
+                    bool narrowest = Math.Abs(shown.Width - Theme.Number("Editor.TallWidth")) < 1; // a low screen: it would be too narrow to read
+                    Check(view.Surface.Canvas.Zoom < 1 && shown.Top >= 0 && (narrowest || shown.Bottom <= view.ActualHeight), "reduced to be all in view: " + shown);
                     view.HandleKey(Key.D0, ModifierKeys.Control, '0');
                     Equal(1.0, view.Surface.Canvas.Zoom, "100%");
 
