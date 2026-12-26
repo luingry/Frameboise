@@ -1,0 +1,115 @@
+<Grid x:Class="Frameboise.Editor.EditorView"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="clr-namespace:SwissTechKnife.Sdk;assembly=SwissTechKnife.Sdk"
+      xmlns:fb="clr-namespace:Frameboise.Ui">
+    <!-- The capture, cut out and pinned over the desktop -->
+    <Grid x:Name="Stage" />
+
+    <!-- The controls float next to the captured area; their background moves them -->
+    <Canvas>
+        <StackPanel x:Name="Controls" Opacity="0">
+            <Border x:Name="OptionsBar" Style="{StaticResource Fb.Bar}" HorizontalAlignment="Center" Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal" MinHeight="{StaticResource Size.Control}">
+                    <StackPanel x:Name="Options" Orientation="Horizontal">
+                        <StackPanel x:Name="ColorGroup" Orientation="Horizontal">
+                            <Button x:Name="ColorButton" Style="{StaticResource Fb.IconButton}" ToolTip="{fb:Loc Option.Color}">
+                                <Grid Width="20" Height="20">
+                                    <Ellipse Fill="{StaticResource Brush.Surface5}" />
+                                    <Ellipse x:Name="ColorDisc" Margin="1" />
+                                    <fb:IconView x:Name="ColorNone" Icon="Icon.None" Foreground="{StaticResource Brush.Text.Secondary}" />
+                                </Grid>
+                            </Button>
+                            <Button x:Name="FillButton" Style="{StaticResource Fb.IconButton}" ToolTip="{fb:Loc Option.Fill}">
+                                <Grid Width="20" Height="20">
+                                    <Border CornerRadius="5" Background="{StaticResource Brush.Surface5}" />
+                                    <Border x:Name="FillPatch" CornerRadius="4" Margin="1" />
+                                    <fb:IconView x:Name="FillNone" Icon="Icon.None" Foreground="{StaticResource Brush.Text.Secondary}" />
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                        <Border x:Name="LineGroup" Style="{StaticResource Segmented.Container}" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <ui:SegmentedPanel x:Name="Lines" />
+                        </Border>
+                        <Border x:Name="ArrowGroup" Style="{StaticResource Segmented.Container}" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <ui:SegmentedPanel x:Name="Arrows" />
+                        </Border>
+                        <StackPanel x:Name="FontGroup" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ComboBox x:Name="Fonts" Width="168" VerticalAlignment="Center" Margin="0,0,6,0" MaxDropDownHeight="360"
+                                      VirtualizingPanel.IsVirtualizing="True" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="{fb:Loc Option.Font}">
+                                <ComboBox.ItemsPanel>
+                                    <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                                </ComboBox.ItemsPanel>
+                            </ComboBox>
+                            <ToggleButton x:Name="Bold" Style="{StaticResource Fb.IconToggle}" ToolTip="{fb:Loc Option.Bold}"><fb:IconView Icon="Icon.Bold" Width="18" Height="18" /></ToggleButton>
+                            <ToggleButton x:Name="Italic" Style="{StaticResource Fb.IconToggle}" ToolTip="{fb:Loc Option.Italic}"><fb:IconView Icon="Icon.Italic" Width="18" Height="18" /></ToggleButton>
+                            <ToggleButton x:Name="Underline" Style="{StaticResource Fb.IconToggle}" ToolTip="{fb:Loc Option.Underline}"><fb:IconView Icon="Icon.Underline" Width="18" Height="18" /></ToggleButton>
+                            <ToggleButton x:Name="Strikethrough" Style="{StaticResource Fb.IconToggle}" ToolTip="{fb:Loc Option.Strikethrough}"><fb:IconView Icon="Icon.Strikethrough" Width="18" Height="18" /></ToggleButton>
+                        </StackPanel>
+                        <StackPanel x:Name="SizeGroup" Orientation="Horizontal" Margin="12,0,0,0" ToolTip="{fb:Loc Option.Size.Tip}">
+                            <TextBlock x:Name="SizeLabel" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Slider x:Name="SizeSlider" Width="104" Focusable="False" VerticalAlignment="Center" AutomationProperties.Name="{fb:Loc Option.Size}" />
+                            <TextBlock x:Name="SizeValue" Style="{StaticResource Text.BodyStrong}" Width="46" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <StackPanel x:Name="StepGroup" Orientation="Horizontal" Margin="8,0,0,0">
+                            <TextBlock Text="{fb:Loc Option.NextStep}" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBox x:Name="NextStep" Width="52" MaxLength="3" HorizontalContentAlignment="Center" Padding="4,0" VerticalAlignment="Center" AutomationProperties.Name="{fb:Loc Option.NextStep}" />
+                        </StackPanel>
+                        <StackPanel x:Name="CropGroup" Orientation="Horizontal">
+                            <Button x:Name="CropApply" Style="{StaticResource Button.Secondary}" Content="{fb:Loc Crop.Apply}" Focusable="False" />
+                            <Button x:Name="CropCancel" Style="{StaticResource Button.Ghost}" Content="{fb:Loc Crop.Cancel}" Focusable="False" Margin="4,0,0,0" />
+                            <Button x:Name="CropReset" Style="{StaticResource Button.Ghost}" Content="{fb:Loc Crop.Reset}" Focusable="False" Margin="4,0,0,0" />
+                        </StackPanel>
+                        <Button x:Name="DeleteButton" Style="{StaticResource Fb.IconButton}" ToolTip="{fb:Loc Edit.Delete}" Margin="4,0,0,0"><fb:IconView Icon="Icon.Trash" /></Button>
+                    </StackPanel>
+                    <Border x:Name="OptionsGap" Style="{StaticResource Fb.Gap}" Margin="12,0,2,0" />
+                    <TextBlock x:Name="SizeText" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="10,0" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="MainBar" Style="{StaticResource Fb.Bar}" HorizontalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <Border Style="{StaticResource Segmented.Container}" VerticalAlignment="Center">
+                        <ui:SegmentedPanel x:Name="Tools" />
+                    </Border>
+                    <Border Style="{StaticResource Fb.Gap}" />
+                    <Button x:Name="UndoButton" Style="{StaticResource Fb.IconButton}" ToolTip="{fb:Loc Edit.Undo}"><fb:IconView Icon="Icon.Undo" /></Button>
+                    <Button x:Name="RedoButton" Style="{StaticResource Fb.IconButton}" ToolTip="{fb:Loc Edit.Redo}"><fb:IconView Icon="Icon.Redo" /></Button>
+                    <Button x:Name="ZoomButton" Style="{StaticResource Button.Ghost}" ToolTip="{fb:Loc Edit.Zoom}" Focusable="False" Width="60" Padding="0" Visibility="Collapsed" />
+                    <Border Style="{StaticResource Fb.Gap}" />
+                    <Button x:Name="TextButton" Style="{StaticResource Fb.IconButton}" ToolTip="{fb:Loc Edit.Text.Tip}" Focusable="False" AutomationProperties.Name="{fb:Loc Edit.Text}"><fb:IconView Icon="Icon.CopyText" /></Button>
+                    <Button x:Name="SaveButton" Style="{StaticResource Fb.IconButton}" Focusable="False" AutomationProperties.Name="{fb:Loc Edit.Save}"><fb:IconView Icon="Icon.Save" /></Button>
+                    <Button x:Name="CopyButton" Style="{StaticResource Button.Primary}" ToolTip="{fb:Loc Edit.Copy.Tip}" Focusable="False" Margin="8,0,0,0" AutomationProperties.Name="{fb:Loc Edit.Copy}"><fb:IconView Icon="Icon.Copy" /></Button>
+                    <Button x:Name="CloseButton" Style="{StaticResource Fb.CloseButton}" ToolTip="{fb:Loc Edit.Close}" Margin="4,0,0,0"><fb:IconView Icon="Icon.Close" /></Button>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Canvas>
+
+    <!-- Color picker, message, question -->
+    <Canvas x:Name="PopupLayer" Background="{StaticResource Brush.Editor.Catch}" Visibility="Collapsed" />
+    <Grid x:Name="Home" IsHitTestVisible="False">
+        <Border x:Name="Toast" Style="{StaticResource Fb.Pill}" Padding="16,10" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,64" Opacity="0" Effect="{StaticResource Elevation.Popup}">
+            <StackPanel Orientation="Horizontal">
+                <fb:IconView x:Name="ToastIcon" Icon="Icon.Check" Width="18" Height="18" Foreground="{StaticResource Brush.Success}" />
+                <TextBlock x:Name="ToastText" Style="{StaticResource Text.BodyStrong}" VerticalAlignment="Center" Margin="10,0,0,0" MaxWidth="520" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+    </Grid>
+    <Grid x:Name="Question" Background="{StaticResource Brush.Scrim}" Visibility="Collapsed">
+        <Grid x:Name="QuestionHome">
+            <Border x:Name="QuestionCard" Style="{StaticResource Fb.Card}" Padding="24" CornerRadius="{StaticResource Radius.Xl}" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel>
+                    <TextBlock Text="{fb:Loc Close.Title}" Style="{StaticResource Text.Title}" TextWrapping="Wrap" />
+                    <TextBlock Text="{fb:Loc Close.Text}" Style="{StaticResource Text.Paragraph}" Margin="0,8,0,20" />
+                    <Grid>
+                        <Button x:Name="CloseDiscard" Style="{StaticResource Button.Danger}" Content="{fb:Loc Close.Discard}" HorizontalAlignment="Left" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="CloseKeep" Style="{StaticResource Button.Ghost}" Content="{fb:Loc Close.Keep}" />
+                            <Button x:Name="CloseCopy" Style="{StaticResource Button.Primary}" Content="{fb:Loc Close.Copy}" Margin="8,0,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Grid>

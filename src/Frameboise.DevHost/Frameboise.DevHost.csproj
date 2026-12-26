@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Runs the module without the SwissTechKnife host: the host's design system is loaded the same way the
+    host does it, and a minimal IModuleContext stands in for the host. See Program.cs for the switches.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Frameboise.DevHost</AssemblyName>
+    <RootNamespace>Frameboise.DevHost</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\assets\brand\frameboise.ico</ApplicationIcon>
+    <StartupObject>Frameboise.DevHost.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Here the SDK is copied next to the exe: this process is the host. -->
+    <Reference Include="SwissTechKnife.Sdk" HintPath="..\..\lib\SwissTechKnife.Sdk.dll" Private="true" />
+    <ProjectReference Include="..\Frameboise\Frameboise.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,557 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Frameboise.Core;
+using Frameboise.Editor;
+using Frameboise.Editor.Elements;
+using Frameboise.Export;
+using Frameboise.Ui;
+using static Frameboise.Tests.Program;
+
+namespace Frameboise.Tests
+{
+    internal static class EditorTests
+    {
+        public static readonly Dictionary<string, Action> All = new Dictionary<string, Action>
+        {
+            ["Editor: draw, select, move, undo, redo"] = Drawing,
+            ["Editor: a drag on another element draws, on the selected one moves"] = DrawOrMove,
+            ["Wheel: many small deltas are one notch (SmoothMice, touchpads)"] = SmoothWheel,
+            ["Editor: wheel changes the tool or the selection, one undo per series"] = Wheel,
+            ["Editor: steps count up and down"] = Steps,
+            ["Editor: text is added, edited and removed"] = Text,
+            ["Editor: crop keeps everything and can grow back"] = Crop,
+            ["Editor: copying or saving marks it clean"] = Clean,
+            ["Editor: the captured area moves and resizes in place"] = Frame,
+            ["Editor: an annotation outside the area enlarges the image over a blurred background"] = Outside,
+            ["Editor: the controls float above, below or over the area, always on its monitor"] = Controls,
+            ["Editor: Shift and Alt constrain shapes"] = Constraints,
+            ["Elements: arrows have no gap at any bend"] = Arrows,
+            ["Elements: handles move what they say"] = Handles,
+            ["Elements: pencil keeps its shape with fewer points"] = Pencil,
+            ["Blur: hides text, stays inside its area, removable"] = Blur,
+            ["Blur: a flat area stays flat and large radii are fast"] = BlurFilterWorks,
+            ["Export: what is exported is what is shown"] = Export,
+            ["Editor: pictures use the filter asked for, not the slow one"] = Filters,
+        };
+
+        public static BitmapSource Paint(int width, int height, Action<DrawingContext> draw)
+        {
+            var visual = new DrawingVisual();
+            using (DrawingContext dc = visual.RenderOpen())
+            {
+                draw(dc);
+            }
+            var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            image.Render(visual);
+            var opaque = new WriteableBitmap(new FormatConvertedBitmap(image, PixelFormats.Bgr32, null, 0));
+            opaque.Freeze();
+            return opaque;
+        }
+
+        private static BitmapSource Blank(int width = 800, int height = 600) => Paint(width, height, dc => dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height)));
+
+        private static EditorController New(BitmapSource picture = null) => new EditorController(EditorState.For(picture ?? Blank()), new FrameboiseSettings().Tools);
+
+        private static void Drag(EditorController c, double x1, double y1, double x2, double y2, ModifierKeys keys = ModifierKeys.None)
+        {
+            c.PointerDown(new Point(x1, y1), keys, 6, 4);
+            c.PointerMove(new Point((x1 + x2) / 2, (y1 + y2) / 2), keys, 3);
+            c.PointerMove(new Point(x2, y2), keys, 3);
+            c.PointerUp();
+        }
+
+        private static void Click(EditorController c, double x, double y, int clicks = 1)
+        {
+            c.PointerDown(new Point(x, y), ModifierKeys.None, 6, 4, clicks);
+            c.PointerUp();
+        }
+
+        private static BitmapSource Render(EditorState state)
+        {
+            var export = Painter.ExportAsync(state, new BlurCache());
+            var until = DateTime.UtcNow.AddSeconds(20);
+            while (!export.IsCompleted && DateTime.UtcNow < until)
+            {
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                Thread.Sleep(2);
+            }
+            Check(export.IsCompleted, "the export did not finish");
+            return export.Result;
+        }
+
+        private static void Drawing()
+        {
+            EditorController c = New();
+            c.SetTool(ToolKind.Rectangle);
+            Drag(c, 100, 100, 300, 200);
+            Equal(1, c.State.Elements.Count, "drawn");
+            Equal(new Rect(100, 100, 200, 100), c.Selected.Box, "box");
+            Equal(ToolKind.Rectangle, c.Tool, "the tool stays");
+            c.SetTool(ToolKind.Select);
+            Drag(c, 100, 150, 140, 170); // grabbed by its outline
+            Equal(new Rect(140, 120, 200, 100), c.State.Elements[0].Box, "moved");
+            c.Undo();
+            Equal(new Rect(100, 100, 200, 100), c.State.Elements[0].Box, "undo the move");
+            c.Undo();
+            Equal(0, c.State.Elements.Count, "undo the drawing");
+            Check(!c.CanUndo && c.CanRedo, "ends of the history");
+            c.Redo();
+            c.Redo();
+            Equal(new Rect(140, 120, 200, 100), c.State.Elements[0].Box, "redo both");
+            Click(c, 141, 160);
+            c.DeleteSelected();
+            Equal(0, c.State.Elements.Count, "deleted");
+
+            c.SetTool(ToolKind.Rectangle);
+            c.PointerDown(new Point(10, 10), ModifierKeys.None, 6, 4);
+            c.PointerMove(new Point(90, 90), ModifierKeys.None, 3);
+            Check(c.Draft != null && c.CancelGesture() && c.Draft == null, "Esc drops the drag");
+            c.PointerUp();
+            Equal(0, c.State.Elements.Count, "nothing left of it");
+        }
+
+        private static void DrawOrMove()
+        {
+            EditorController c = New();
+            c.SetTool(ToolKind.Rectangle);
+            c.ChangeStyle(s => s.WithFill("#FFFFCC00"));
+            Drag(c, 100, 100, 300, 200);
+            Drag(c, 200, 150, 220, 160);
+            Equal(1, c.State.Elements.Count, "the new one is selected: the drag moves it");
+            Equal(new Rect(120, 110, 200, 100), c.State.Elements[0].Box, "moved");
+            Click(c, 600, 500);
+            Check(c.Selected == null, "a click on nothing deselects");
+            Drag(c, 200, 150, 260, 180);
+            Equal(2, c.State.Elements.Count, "not selected: the drag draws on top");
+        }
+
+        private static void SmoothWheel()
+        {
+            foreach (int delta in new[] { 1, 7, 8, 30, 50, 120, 300 })
+            {
+                var up = new WheelSteps();
+                int sum = 0;
+                for (int i = 1; i <= 120; i++)
+                {
+                    sum += up.Add(delta);
+                    Equal(delta * i / 120, sum, "deltas of " + delta);
+                }
+            }
+            var steps = new WheelSteps();
+            Equal(0, steps.Add(110), "almost");
+            Equal(0, steps.Add(-110), "the other way starts over");
+            Equal(-1, steps.Add(-10), "and completes on its own");
+
+            EditorController c = New();
+            c.SetTool(ToolKind.Pencil);
+            double before = c.ActiveStyle.Size;
+            for (int i = 0; i < 15; i++)
+            {
+                c.Wheel(8);
+            }
+            double smooth = c.ActiveStyle.Size;
+            c.Wheel(-120);
+            Equal(before, c.ActiveStyle.Size, "a smooth notch up, a whole one down");
+            Check(smooth > before, "the size changed");
+
+            // The scrolling pages have no code of their own: the SDK's theme does it.
+            double Scroll(int delta, int messages)
+            {
+                var viewer = new System.Windows.Controls.ScrollViewer { Content = new System.Windows.Controls.Border { Height = 5000 } };
+                viewer.Style = (Style)Application.Current.FindResource(typeof(System.Windows.Controls.ScrollViewer));
+                viewer.Measure(new Size(300, 200));
+                viewer.Arrange(new Rect(0, 0, 300, 200));
+                for (int i = 0; i < messages; i++)
+                {
+                    viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, delta) { RoutedEvent = UIElement.MouseWheelEvent });
+                }
+                viewer.UpdateLayout();
+                return viewer.VerticalOffset;
+            }
+            Check(Scroll(-120, 1) > 0, "a notch scrolls");
+            Check(Math.Abs(Scroll(-120, 1) - Scroll(-8, 15)) < 0.5, "a smooth notch scrolls the same");
+        }
+
+        private static void Wheel()
+        {
+            EditorController c = New();
+            c.SetTool(ToolKind.Pencil);
+            double size = c.ActiveStyle.Size;
+            Check(c.Wheel(120), "the pencil has a size");
+            Check(c.ActiveStyle.Size > size && !c.CanUndo, "the tool changes, not the document");
+            Drag(c, 100, 100, 200, 180);
+            Check(c.Selected == null, "a stroke is not selected");
+            c.SetTool(ToolKind.Rectangle);
+            Drag(c, 300, 100, 400, 200);
+            double before = c.Selected.Style.Size;
+            c.Wheel(120);
+            c.Wheel(120);
+            c.Wheel(120);
+            Check(c.Selected.Style.Size > before, "the selection changes");
+            Equal(c.Selected.Style.Size, c.Styles[(int)ToolKind.Rectangle].Size, "and the tool remembers it");
+            c.Undo();
+            Equal(before, c.State.Elements[1].Style.Size, "one undo for the series");
+            c.SetTool(ToolKind.Crop);
+            Check(!c.Wheel(120), "no size: the view scrolls");
+        }
+
+        private static void Steps()
+        {
+            EditorController c = New();
+            c.SetTool(ToolKind.Step);
+            Click(c, 100, 100);
+            Click(c, 200, 100);
+            Drag(c, 300, 100, 380, 60);
+            Check(c.State.Elements.OfType<StepElement>().Select(s => s.Number).SequenceEqual(new[] { 1, 2, 3 }), "1, 2, 3");
+            Check(((StepElement)c.State.Elements[2]).Tip.HasValue && !((StepElement)c.State.Elements[0]).Tip.HasValue, "only the drag has a pointer");
+            c.DeleteSelected();
+            Click(c, 300, 200);
+            Equal(3, ((StepElement)c.State.Elements[2]).Number, "deleting the last one frees its number");
+            c.SetNextStep(10);
+            Click(c, 400, 200);
+            Equal(10, ((StepElement)c.State.Elements[3]).Number, "chosen number");
+            Equal(11, c.State.NextStep, "and it goes on from there");
+        }
+
+        private static void Text()
+        {
+            EditorController c = New();
+            TextElement asked = null;
+            c.TextRequested += t => asked = t;
+            c.SetTool(ToolKind.Text);
+            Click(c, 100, 100);
+            Check(asked != null && c.State.Elements.Count == 0, "asks for the text first");
+            c.FinishText(asked, "Hello");
+            Equal("Hello", ((TextElement)c.State.Elements.Single()).Text, "added");
+            Point inside = c.State.Elements[0].Box.TopLeft + new Vector(5, 10);
+            asked = null;
+            Click(c, inside.X, inside.Y, clicks: 2);
+            Check(asked != null && asked.Text == "Hello", "a double click edits");
+            c.FinishText(asked, "Hello there");
+            Equal(1, c.State.Elements.Count, "still one");
+            c.FinishText((TextElement)c.State.Elements[0], "  ");
+            Equal(0, c.State.Elements.Count, "empty removes it");
+            c.Undo();
+            Equal("Hello there", ((TextElement)c.State.Elements.Single()).Text, "undo brings it back");
+        }
+
+        private static void Frame()
+        {
+            var c = new EditorController(EditorState.For(Paint(800, 600, dc => { })).WithCrop(new PixelRect(200, 150, 300, 200)), new FrameboiseSettings().Tools);
+            Check(!c.StartFraming(new Point(350, 250), 6), "the inside moves the picture, not the area");
+            Check(c.IsBare(new Point(350, 250), 6, 4), "there is nothing else to grab there");
+            Check(c.StartFraming(new Point(500, 350), 6), "a corner of the area");
+            c.PointerUp();
+            Check(!c.CanUndo && c.CropDraft == null, "a click changes nothing");
+            c.StartFraming(new Point(200, 150), 6);
+            c.PointerMove(new Point(250, 200), ModifierKeys.None, 3);
+            c.PointerUp();
+            Equal(new PixelRect(250, 200, 250, 150), c.State.Crop, "cropped by a corner");
+            c.StartFraming(new Point(500, 350), 6);
+            c.PointerMove(new Point(700, 500), ModifierKeys.None, 3);
+            c.PointerUp();
+            Equal(new PixelRect(250, 200, 450, 300), c.State.Crop, "enlarged by a corner, beyond what was captured");
+            Check(!c.IsDirty, "an area alone is nothing to lose");
+            c.Undo();
+            c.Undo();
+            Equal(new PixelRect(200, 150, 300, 200), c.State.Crop, "one undo step each");
+            c.SetTool(ToolKind.Rectangle);
+            Check(!c.StartFraming(new Point(200, 150), 6), "with a drawing tool the area stays put");
+            Drag(c, 220, 170, 260, 210);
+            Check(c.IsDirty, "an annotation is");
+        }
+
+        private static void Outside()
+        {
+            // The area is blue; the rest of the screen is red and must never be in the image.
+            BitmapSource screen = Paint(800, 600, dc =>
+            {
+                dc.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 800, 600));
+                dc.DrawRectangle(Brushes.Blue, null, new Rect(200, 150, 300, 200));
+            });
+            var area = new PixelRect(200, 150, 300, 200);
+            var c = new EditorController(EditorState.For(screen).WithCrop(area), new FrameboiseSettings().Tools);
+            c.SetTool(ToolKind.Rectangle);
+            Drag(c, 220, 170, 300, 250);
+            Equal(area, c.State.Sheet, "all inside: the image is the area");
+            ToolStyle solid = ToolStyle.DefaultFor(ToolKind.Rectangle).WithColor(null).WithFill("#FF00FF00");
+            EditorState state = c.State.Add(new ShapeElement(ToolKind.Rectangle, new Rect(560, 200, 40, 40), solid));
+            Equal(PixelRect.FromEdges(200, 150, 600 + Sheet.Margin, 350), state.Sheet, "only the side it leaves by grows");
+            BitmapSource image = Render(state);
+            Check(image.PixelWidth == 424 && image.PixelHeight == 200, "image size");
+            byte[] pixels = PngEncoder.Bgr(image);
+            int stride = pixels.Length / 200, size = stride / 424;
+            for (int i = 0; i < pixels.Length; i += size)
+            {
+                int x = i % stride / size, y = i / stride;
+                bool element = x >= 360 && x < 400 && y >= 50 && y < 90;
+                if (x > 110 && !element)
+                {
+                    Check(pixels[i] > 250 && pixels[i + 1] < 5 && pixels[i + 2] < 5, "blue everywhere outside the annotations, at " + x + "," + y);
+                }
+                Check(!element || pixels[i + 1] == 255, "the annotation in its place");
+            }
+            Equal(830 + Sheet.Margin, state.Add(new ShapeElement(ToolKind.Rectangle, new Rect(790, 200, 40, 40), solid)).Sheet.Right, "also past the edge of the screen: the picture can be moved");
+            EditorState full = EditorState.For(screen);
+            Equal(full.Whole, full.Add(new ShapeElement(ToolKind.Rectangle, new Rect(780, 200, 30, 40), solid)).Sheet, "a thick line at the edge of a full screen does not enlarge it");
+            Equal(area, c.State.Add(new BlurElement(new Rect(400, 100, 300, 300), ToolStyle.DefaultFor(ToolKind.Blur))).Sheet, "a blur does not enlarge it");
+            int count = c.State.Elements.Count;
+            c.SetTool(ToolKind.Blur);
+            Drag(c, 600, 400, 700, 500);
+            Equal(count, c.State.Elements.Count, "there is nothing to blur outside");
+            Rect cover = Sheet.Cover(new PixelRect(10, 20, 1000, 200), 300, 200);
+            Check(cover.Contains(new Rect(10, 20, 1000, 200)) && Math.Abs(cover.Width / cover.Height - 1.5) < 0.001, "the background fills without distortion");
+        }
+
+        private static void Controls()
+        {
+            var monitor = new Rect(0, 0, 1920, 1080);
+            var size = new Size(700, 100);
+            Equal(new Point(550, 286), ControlsPlacement.Find(new Rect(700, 400, 400, 300), size, monitor, 14, 10), "above");
+            Equal(new Point(550, 364), ControlsPlacement.Find(new Rect(700, 50, 400, 300), size, monitor, 14, 10), "below when there is no room above");
+            Equal(new Point(610, 10), ControlsPlacement.Find(monitor, size, monitor, 14, 10), "over the top edge when it fills the screen");
+            Equal(new Point(1210, 786), ControlsPlacement.Find(new Rect(1800, 900, 100, 100), size, monitor, 14, 10), "never past the monitor");
+            Equal(new Point(10, 286), ControlsPlacement.Find(new Rect(-900, 400, 1000, 300), size, monitor, 14, 10), "only the part on this monitor counts");
+        }
+
+        private static void Crop()
+        {
+            EditorController c = New();
+            c.SetTool(ToolKind.Rectangle);
+            Drag(c, 20, 20, 60, 60);
+            c.SetTool(ToolKind.Crop);
+            Drag(c, 0, 0, 100, 50); // corner handle
+            Equal(new Rect(100, 50, 700, 550), c.CropDraft.Value, "draft");
+            c.ApplyCrop();
+            Equal(new PixelRect(100, 50, 700, 550), c.State.Crop, "applied");
+            Equal(1, c.State.Elements.Count, "elements outside survive");
+            BitmapSource image = Render(c.State);
+            Check(image.PixelWidth == c.State.Sheet.Width && c.State.Sheet.Width > 700, "and are in the image, outside the area");
+            image = Render(EditorState.For(c.State.Picture).WithCrop(c.State.Crop));
+            Check(image.PixelWidth == 700 && image.PixelHeight == 550, "exported size");
+            c.SetTool(ToolKind.Crop);
+            c.ResetCrop();
+            c.ApplyCrop();
+            Check(!c.State.IsCropped, "back to the whole picture");
+            c.Undo();
+            Check(c.State.IsCropped, "undo");
+            c.SetTool(ToolKind.Crop);
+            Drag(c, 780, 580, 2000, 2000);
+            c.CancelCrop();
+            Equal(new PixelRect(100, 50, 700, 550), c.State.Crop, "cancel changes nothing");
+        }
+
+        private static void Clean()
+        {
+            EditorController c = New();
+            Check(!c.IsDirty, "a new capture has nothing to lose");
+            c.SetTool(ToolKind.Ellipse);
+            Drag(c, 100, 100, 200, 200);
+            Check(c.IsDirty, "drawn");
+            c.MarkClean(c.State);
+            Check(!c.IsDirty, "copied");
+            c.SetTool(ToolKind.Ellipse);
+            Drag(c, 300, 300, 400, 400);
+            Check(c.IsDirty, "drawn after the copy");
+            c.Undo();
+            c.Undo();
+            Check(!c.IsDirty, "all undone: nothing to lose");
+        }
+
+        private static void Constraints()
+        {
+            EditorController c = New();
+            c.SetTool(ToolKind.Ellipse);
+            Drag(c, 100, 100, 220, 160, ModifierKeys.Shift);
+            Equal(c.Selected.Box.Width, c.Selected.Box.Height, "Shift makes a circle");
+            Click(c, 700, 500);
+            Drag(c, 400, 300, 450, 340, ModifierKeys.Alt);
+            Equal(new Rect(350, 260, 100, 80), c.Selected.Box, "Alt draws from the center");
+            c.SetTool(ToolKind.Arrow);
+            Drag(c, 100, 400, 300, 412, ModifierKeys.Shift);
+            Check(Math.Abs(((ArrowElement)c.Selected).End.Y - 400) < 0.01, "Shift snaps the angle");
+        }
+
+        // ═══ Elements ═══
+
+        private static void Arrows()
+        {
+            BitmapSource paper = Blank(500, 500);
+            foreach (ArrowStyle style in new[] { ArrowStyle.Frameboise, ArrowStyle.Classic })
+            {
+                foreach (double bow in new[] { 0, 0.08, -0.2, 0.35, -0.5 })
+                {
+                    foreach (double size in new[] { 6.0, 20 })
+                    {
+                        var arrow = new ArrowElement(new Point(120, 380), new Point(380, 250), bow, ToolStyle.DefaultFor(ToolKind.Arrow).WithArrow(style).WithSize(size));
+                        byte[] pixels = PngEncoder.Bgr(Render(EditorState.For(paper).Add(arrow)));
+                        Equal(1, Islands(pixels, 500, 500), $"{style}, bow {bow}, size {size}: pieces");
+                    }
+                }
+            }
+            foreach (double length in new[] { 0.0, 1, 4 })
+            {
+                var tiny = new ArrowElement(new Point(50, 50), new Point(50 + length, 50), 0.08, ToolStyle.DefaultFor(ToolKind.Arrow));
+                Check(!tiny.PaintedBounds.IsEmpty && !double.IsNaN(tiny.PaintedBounds.Width), "a tiny arrow is still something");
+            }
+        }
+
+        /// <summary>Connected groups of painted pixels. The hair-thin start may antialias into a loose dot: those do not count.</summary>
+        private static int Islands(byte[] bgr, int width, int height)
+        {
+            int stride = bgr.Length / height, bytes = stride / width, islands = 0;
+            var seen = new bool[width * height];
+            bool Ink(int x, int y) => bgr[y * stride + x * bytes] < 235;
+            var stack = new Stack<int>();
+            for (int i = 0; i < seen.Length; i++)
+            {
+                if (seen[i] || !Ink(i % width, i / width))
+                {
+                    continue;
+                }
+                int size = 0;
+                stack.Push(i);
+                seen[i] = true;
+                while (stack.Count > 0)
+                {
+                    int at = stack.Pop(), x = at % width, y = at / width;
+                    size++;
+                    for (int n = 0; n < 9; n++)
+                    {
+                        int nx = x + n % 3 - 1, ny = y + n / 3 - 1;
+                        if (nx >= 0 && ny >= 0 && nx < width && ny < height && !seen[ny * width + nx] && Ink(nx, ny))
+                        {
+                            seen[ny * width + nx] = true;
+                            stack.Push(ny * width + nx);
+                        }
+                    }
+                }
+                islands += size > 4 ? 1 : 0;
+            }
+            return islands;
+        }
+
+        private static void Handles()
+        {
+            ToolStyle style = ToolStyle.DefaultFor(ToolKind.Rectangle);
+            Element box = new ShapeElement(ToolKind.Rectangle, new Rect(100, 100, 200, 100), style);
+            foreach (Handle handle in box.Handles)
+            {
+                Element same = box.DragHandle(handle.Kind, handle.Position, false, false);
+                Equal(box.Box, same.Box, handle.Kind + " dropped where it was");
+                Equal(box.Id, same.Id, "same element");
+            }
+            var arrow = new ArrowElement(new Point(0, 0), new Point(100, 0), 0, ToolStyle.DefaultFor(ToolKind.Arrow).WithArrow(ArrowStyle.Classic));
+            var bent = (ArrowElement)arrow.DragHandle(HandleKind.Curve, new Point(50, -30), false, false);
+            Check((bent.Middle - new Point(50, -30)).Length < 0.01, "the bend follows the pointer: " + bent.Middle);
+            var text = new TextElement(new Point(10, 10), "Size", ToolStyle.DefaultFor(ToolKind.Text).WithSize(40));
+            Handle corner = text.Handles.OrderByDescending(h => h.Position.X + h.Position.Y).First();
+            Element larger = text.DragHandle(corner.Kind, text.Box.TopLeft + (text.Box.BottomRight - text.Box.TopLeft) * 2, false, false);
+            Check(Math.Abs(larger.Style.Size - 80) <= 2, "a corner changes the font size: " + larger.Style.Size);
+        }
+
+        private static void Pencil()
+        {
+            Point[] points = Enumerable.Range(0, 600).Select(i => new Point(100 + i / 2.0, 200 + 60 * Math.Sin(i / 40.0))).ToArray();
+            var stroke = new StrokeElement(points, ToolStyle.DefaultFor(ToolKind.Pencil));
+            StrokeElement simple = stroke.Simplified();
+            Check(simple.Points.Count < points.Length / 8, simple.Points.Count + " points");
+            foreach (Point p in points)
+            {
+                double distance = Enumerable.Range(1, simple.Points.Count - 1).Min(i => StrokeElement.SegmentDistance(p, simple.Points[i - 1], simple.Points[i]));
+                Check(distance <= StrokeElement.SimplifyTolerance + 0.001, "strayed by " + distance);
+            }
+        }
+
+        // ═══ Blur ═══
+
+        private static void Filters()
+        {
+            BitmapSource two = Paint(2, 1, dc =>
+            {
+                dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, 1, 1));
+                dc.DrawRectangle(Brushes.White, null, new Rect(1, 0, 1, 1));
+            });
+            int Grays(BitmapScalingMode mode)
+            {
+                var visual = new PixelVisual { Scaling = mode };
+                using (DrawingContext dc = visual.RenderOpen())
+                {
+                    dc.DrawImage(two, new Rect(0, 0, 64, 4));
+                }
+                var image = new RenderTargetBitmap(64, 4, 96, 96, PixelFormats.Pbgra32);
+                image.Render(visual);
+                var row = new byte[64 * 4];
+                image.CopyPixels(new Int32Rect(0, 1, 64, 1), row, row.Length, 0);
+                return Enumerable.Range(0, 64).Count(x => row[x * 4] > 8 && row[x * 4] < 247);
+            }
+            Equal(0, Grays(BitmapScalingMode.NearestNeighbor), "sharp");
+            Check(Grays(BitmapScalingMode.Linear) > 8, "smooth");
+        }
+
+        private static BitmapSource Page() => Paint(400, 200, dc =>
+        {
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 400, 200));
+            for (int i = 0; i < 9; i++)
+            {
+                dc.DrawText(new FormattedText("secret 123-45-6789 secret 123-45-6789", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 14, Brushes.Black, 1), new Point(10, 10 + i * 20));
+            }
+        });
+
+        private static void Blur()
+        {
+            BitmapSource page = Page();
+            var area = new Rect(100, 50, 160, 80);
+            EditorState state = EditorState.For(page).Add(new BlurElement(area, ToolStyle.DefaultFor(ToolKind.Blur)));
+            byte[] before = PngEncoder.Bgr(page), after = PngEncoder.Bgr(Render(state));
+            int stride = before.Length / 200, bytes = stride / 400, roughBefore = 0, roughAfter = 0;
+            for (int y = 0; y < 200; y++)
+            {
+                for (int x = 0; x < 399; x++)
+                {
+                    int at = y * stride + x * bytes;
+                    if (area.Contains(x, y) && area.Contains(x + 1, y))
+                    {
+                        roughBefore = Math.Max(roughBefore, Math.Abs(before[at] - before[at + bytes]));
+                        roughAfter = Math.Max(roughAfter, Math.Abs(after[at] - after[at + bytes]));
+                    }
+                    else if (!area.Contains(x, y))
+                    {
+                        Check(before[at] == after[at], $"changed outside, at {x},{y}");
+                    }
+                }
+            }
+            Check(roughBefore > 150 && roughAfter < 40, $"contrast between neighbors went from {roughBefore} to {roughAfter}");
+            Check(PngEncoder.Bgr(Render(state.Remove(state.Elements[0].Id))).SequenceEqual(before), "removing it restores the picture");
+        }
+
+        private static void BlurFilterWorks()
+        {
+            var flat = Enumerable.Repeat((byte)137, 64 * 64 * 4).ToArray();
+            byte[] result = BlurFilter.Apply(flat, 64, 64, 20);
+            Check(Enumerable.Range(0, 64 * 64).All(i => result[i * 4] == 137), "a flat area stays flat");
+            var large = new byte[1920 * 1080 * 4];
+            new Random(1).NextBytes(large);
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            BlurFilter.Apply(large, 1920, 1080, 40);
+            Check(time.ElapsedMilliseconds < 3000, "Full HD took " + time.ElapsedMilliseconds + " ms");
+        }
+
+        private static void Export()
+        {
+            BitmapSource page = Page();
+            Check(PngEncoder.Bgr(Render(EditorState.For(page))).SequenceEqual(PngEncoder.Bgr(page)), "an untouched capture is exported bit for bit");
+            EditorState state = EditorState.For(page).Add(new ShapeElement(ToolKind.Rectangle, new Rect(50, 50, 40, 40), ToolStyle.DefaultFor(ToolKind.Rectangle).WithColor(null).WithFill("#FF102030")));
+            byte[] pixels = PngEncoder.Bgr(Render(state));
+            int stride = pixels.Length / 200, at = 70 * stride + 70 * (stride / 400);
+            Check(pixels[at] == 0x30 && pixels[at + 1] == 0x20 && pixels[at + 2] == 0x10, "exact color");
+        }
+    }
+}

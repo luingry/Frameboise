@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Frameboise.Module</AssemblyName>
+    <RootNamespace>Frameboise</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EngineExe>$(MSBuildThisFileDirectory)..\..\engine\target\release\frameboise-engine.exe</EngineExe>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile-only: the host provides the one shared copy at runtime (scripts/update-sdk.ps1 refreshes it). -->
+    <Reference Include="SwissTechKnife.Sdk" HintPath="..\..\lib\SwissTechKnife.Sdk.dll" Private="false" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Runtime.Serialization" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="module.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The recorder (engine/, Rust). scripts/build.ps1 builds it first; without it only screenshots work. -->
+    <None Include="$(EngineExe)" Condition="Exists('$(EngineExe)')" Link="frameboise-engine.exe" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Frameboise.Tests" />
+    <InternalsVisibleTo Include="Frameboise.DevHost" />
+  </ItemGroup>
+</Project>

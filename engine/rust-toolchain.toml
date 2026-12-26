@@ -1,0 +1,5 @@
+# The machine default may be the GNU toolchain, which cannot build the `windows` crate (see ../ERRORS.md).
+[toolchain]
+channel = "stable-x86_64-pc-windows-msvc"
+profile = "minimal"
+components = ["clippy"]

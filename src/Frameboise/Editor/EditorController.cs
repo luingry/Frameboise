@@ -1,0 +1,778 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Input;
+using Frameboise.Core;
+using Frameboise.Editor.Elements;
+
+namespace Frameboise.Editor
+{
+    /// <summary>
+    /// The editor's behavior with no window: tools, selecting versus drawing, handles, wheel, keys, crop and undo.
+    /// Points are image pixels; tolerances come from the canvas, which knows the zoom.
+    /// </summary>
+    public sealed class EditorController
+    {
+        private readonly ToolStyle[] _styles;
+        private readonly EditorHistory _history;
+        private Gesture _gesture;
+        private Point _press;
+        private Point _last;
+        private Element _hit;        // what the press landed on
+        private Element _original;   // the element as it was when the gesture began
+        private HandleKind _handle;
+        private List<Point> _stroke;
+        private Rect _cropStart;
+        private bool _framing;       // the frame is being dragged without the crop tool
+        private bool _framed;        // and it really moved
+        private int? _selected;
+        private EditorState _preview; // a move or resize in progress
+        private WheelSteps _wheel;
+
+        public EditorController(EditorState initial, IEnumerable<ToolStyle> styles)
+        {
+            _history = new EditorHistory(initial);
+            _styles = styles.ToArray();
+        }
+
+        private enum Gesture
+        {
+            None,
+            Pressed,
+            Drawing,
+            Moving,
+            Handle,
+            CropDrawing,
+            CropMoving,
+            CropHandle,
+        }
+
+        /// <summary>Anything visible may have changed.</summary>
+        public event Action Changed;
+
+        /// <summary>A text must be typed: an existing one, or a new one at a point (then it is not in the state yet).</summary>
+        public event Action<TextElement> TextRequested;
+
+        public ToolKind Tool { get; private set; } = ToolKind.Select;
+
+        /// <summary>The committed document.</summary>
+        public EditorState State => _history.Current;
+
+        /// <summary>What to show now: the document plus the edit in progress.</summary>
+        public EditorState Shown => _preview ?? State;
+
+        /// <summary>The element being drawn; it is not in <see cref="Shown"/> until it is finished.</summary>
+        public Element Draft { get; private set; }
+
+        /// <summary>The crop being adjusted: while the crop tool is active, or while the frame is dragged.</summary>
+        public Rect? CropDraft { get; private set; }
+
+        public Element Selected => _selected.HasValue ? Shown.Find(_selected.Value) : null;
+
+        /// <summary>The kind whose options the toolbar shows and the wheel changes.</summary>
+        public ToolKind ActiveKind => Selected?.Kind ?? Tool;
+
+        public ToolStyle ActiveStyle => Selected?.Style ?? Draft?.Style ?? _styles[(int)Tool];
+
+        public IReadOnlyList<ToolStyle> Styles => _styles;
+
+        public bool CanUndo => _history.CanUndo;
+
+        public bool CanRedo => _history.CanRedo;
+
+        public bool IsDirty => _history.IsDirty;
+
+        public bool IsBusy => _gesture != Gesture.None;
+
+        public void MarkClean(EditorState state) => _history.MarkClean(state);
+
+        // ═══ Tools and options ═══
+
+        public void SetTool(ToolKind tool)
+        {
+            CancelGesture();
+            if (tool == Tool)
+            {
+                return;
+            }
+            Tool = tool;
+            _selected = null;
+            CropDraft = tool == ToolKind.Crop ? State.Crop.ToRect() : (Rect?)null;
+            _wheel.Reset();
+            Raise();
+        }
+
+        /// <param name="series">Consecutive changes with the same name undo as one.</param>
+        public void ChangeStyle(Func<ToolStyle, ToolStyle> change, string series = null)
+        {
+            Element selected = Selected;
+            if (selected != null)
+            {
+                Element next = selected.WithStyle(change(selected.Style));
+                _styles[(int)selected.Kind] = next.Style;
+                Commit(State.Replace(next), series == null ? null : series + ":" + selected.Id);
+                return;
+            }
+            _styles[(int)Tool] = change(_styles[(int)Tool]);
+            if (Draft != null)
+            {
+                Draft = Draft.WithStyle(_styles[(int)Tool]);
+            }
+            Raise();
+        }
+
+        /// <summary>The wheel over the canvas, without Ctrl. False when the active tool has no size: the view scrolls.</summary>
+        public bool Wheel(int delta)
+        {
+            ToolKind kind = ActiveKind;
+            if (!ToolStyle.HasSize(kind))
+            {
+                return false;
+            }
+            int notches = _wheel.Add(delta);
+            if (notches != 0)
+            {
+                ChangeStyle(s => s.WithSize(ToolStyle.Step(kind, Math.Round(s.Size), notches)), "size");
+            }
+            return true;
+        }
+
+        public void SetNextStep(int number)
+        {
+            if (number != State.NextStep)
+            {
+                Commit(State.WithNextStep(number), "next");
+            }
+        }
+
+        // ═══ Pointer ═══
+
+        /// <param name="handleReach">Distance at which a handle is grabbed, in image pixels.</param>
+        /// <param name="tolerance">Distance at which an element is hit, in image pixels.</param>
+        public void PointerDown(Point p, ModifierKeys modifiers, double handleReach, double tolerance, int clicks = 1)
+        {
+            CancelGesture();
+            _history.EndSeries();
+            _press = _last = p;
+            if (Tool == ToolKind.Crop)
+            {
+                CropDown(p, handleReach);
+                return;
+            }
+            Element selected = Selected;
+            if (selected != null && TryHandle(selected.Handles, p, handleReach, out _handle))
+            {
+                _original = selected;
+                _gesture = Gesture.Handle;
+                return;
+            }
+            _hit = HitTest(p, tolerance);
+            if (clicks == 2 && _hit is TextElement text)
+            {
+                _selected = text.Id;
+                _gesture = Gesture.None;
+                Raise();
+                TextRequested?.Invoke(text);
+                return;
+            }
+            _gesture = Gesture.Pressed;
+        }
+
+        /// <param name="threshold">Distance that turns a click into a drag, in image pixels.</param>
+        public void PointerMove(Point p, ModifierKeys modifiers, double threshold)
+        {
+            bool shift = (modifiers & ModifierKeys.Shift) != 0, alt = (modifiers & ModifierKeys.Alt) != 0;
+            if (_gesture == Gesture.Pressed && (p - _press).Length > threshold)
+            {
+                BeginDrag();
+            }
+            _last = p;
+            if (_framing && !_framed)
+            {
+                if ((p - _press).Length <= threshold)
+                {
+                    return;
+                }
+                _framed = true;
+            }
+            switch (_gesture)
+            {
+                case Gesture.Drawing:
+                    Draft = Draw(p, shift, alt);
+                    Raise();
+                    break;
+                case Gesture.Moving:
+                    Preview(_original.Move(Direction(p - _press, shift)));
+                    break;
+                case Gesture.Handle:
+                    Preview(_original.DragHandle(_handle, p, shift, alt));
+                    break;
+                case Gesture.CropDrawing:
+                    CropDraft = Clip(BoxGeometry.FromDrag(_press, p, shift, alt));
+                    Raise();
+                    break;
+                case Gesture.CropMoving:
+                    CropDraft = Inside(Rect.Offset(_cropStart, p - _press));
+                    Raise();
+                    break;
+                case Gesture.CropHandle:
+                    CropDraft = Clip(BoxGeometry.Drag(_cropStart, _handle, p, shift, alt));
+                    Raise();
+                    break;
+            }
+        }
+
+        /// <summary>Shift or Alt changed without the pointer moving.</summary>
+        public void ModifiersChanged(ModifierKeys modifiers)
+        {
+            if (_gesture != Gesture.None && _gesture != Gesture.Pressed)
+            {
+                PointerMove(_last, modifiers, double.MaxValue);
+            }
+        }
+
+        public void PointerUp()
+        {
+            Gesture gesture = _gesture;
+            _gesture = Gesture.None;
+            if (_framing)
+            {
+                _framing = false;
+                CommitCrop(_framed ? CropDraft : null);
+                return;
+            }
+            switch (gesture)
+            {
+                case Gesture.Pressed:
+                    Click();
+                    break;
+                case Gesture.Drawing:
+                    FinishDrawing();
+                    break;
+                case Gesture.Moving:
+                case Gesture.Handle:
+                    EditorState changed = _preview;
+                    _preview = null;
+                    if (changed != null)
+                    {
+                        Commit(changed);
+                    }
+                    break;
+                case Gesture.CropDrawing:
+                    if (CropDraft.HasValue && (CropDraft.Value.Width < 2 || CropDraft.Value.Height < 2))
+                    {
+                        CropDraft = _cropStart;
+                    }
+                    Raise();
+                    break;
+            }
+            _original = null;
+            _hit = null;
+        }
+
+        /// <summary>Drops the drag in progress. True when there was one.</summary>
+        public bool CancelGesture()
+        {
+            if (_gesture == Gesture.None)
+            {
+                return false;
+            }
+            bool visible = _gesture != Gesture.Pressed;
+            if (_gesture == Gesture.CropDrawing || _gesture == Gesture.CropMoving || _gesture == Gesture.CropHandle)
+            {
+                CropDraft = _framing ? (Rect?)null : _cropStart;
+            }
+            _framing = false;
+            _gesture = Gesture.None;
+            Draft = null;
+            _preview = null;
+            _stroke = null;
+            _original = null;
+            if (visible)
+            {
+                Raise();
+            }
+            return true;
+        }
+
+        /// <summary>Which handle a pointer here would grab, for the cursor.</summary>
+        public HandleKind? HandleAt(Point p, double reach)
+        {
+            IReadOnlyList<Handle> handles = Tool == ToolKind.Crop ? CropHandles : Selected?.Handles;
+            return handles != null && TryHandle(handles, p, reach, out HandleKind kind) ? kind : (HandleKind?)null;
+        }
+
+        /// <summary>Whether a drag from here moves something.</summary>
+        public bool WouldMove(Point p, double tolerance)
+        {
+            if (Tool == ToolKind.Crop)
+            {
+                return CropDraft.HasValue && CropDraft.Value != State.Whole.ToRect() && CropDraft.Value.Contains(p);
+            }
+            Element hit = HitTest(p, tolerance);
+            return hit != null && (hit.Id == _selected || Tool == ToolKind.Select);
+        }
+
+        public IReadOnlyList<Handle> CropHandles => CropDraft.HasValue ? HandlesOf(CropDraft.Value) : Array.Empty<Handle>();
+
+        /// <summary>With nothing else to grab, the captured area itself can be resized by its edges.</summary>
+        public bool CanFrame => Tool == ToolKind.Select && Selected == null && !IsBusy;
+
+        public IReadOnlyList<Handle> FrameHandles => HandlesOf(State.Crop.ToRect());
+
+        /// <summary>The handle of the area that a drag from here would move.</summary>
+        public bool FrameAt(Point p, double reach, out HandleKind handle)
+        {
+            handle = default(HandleKind);
+            return CanFrame && TryHandle(FrameHandles, p, reach, out handle);
+        }
+
+        /// <summary>Whether there is only picture here, with nothing of its own to grab.</summary>
+        public bool IsBare(Point p, double reach, double tolerance) =>
+            Tool == ToolKind.Select && !IsBusy && !HandleAt(p, reach).HasValue && HitTest(p, tolerance) == null;
+
+        /// <summary>Begins such a drag. The new area is committed on release, as one undo step.</summary>
+        public bool StartFraming(Point p, double reach)
+        {
+            CancelGesture();
+            if (!FrameAt(p, reach, out HandleKind handle))
+            {
+                return false;
+            }
+            _history.EndSeries();
+            _press = _last = p;
+            _cropStart = State.Crop.ToRect();
+            CropDraft = _cropStart;
+            _handle = handle;
+            _gesture = Gesture.CropHandle;
+            _framing = true;
+            _framed = false;
+            return true;
+        }
+
+        private void BeginDrag()
+        {
+            if (_hit != null && (_hit.Id == _selected || Tool == ToolKind.Select))
+            {
+                _selected = _hit.Id;
+                _original = _hit;
+                _gesture = Gesture.Moving;
+                return;
+            }
+            if (Tool == ToolKind.Select || Tool == ToolKind.Text)
+            {
+                return; // nothing to draw: the release decides, as in a click
+            }
+            _selected = null;
+            _stroke = new List<Point> { _press };
+            _gesture = Gesture.Drawing;
+        }
+
+        private Element Draw(Point p, bool shift, bool alt)
+        {
+            ToolStyle style = _styles[(int)Tool];
+            int id = Draft?.Id ?? 0;
+            switch (Tool)
+            {
+                case ToolKind.Pencil:
+                    if (_stroke[_stroke.Count - 1] != p)
+                    {
+                        _stroke.Add(p);
+                    }
+                    return new StrokeElement(_stroke, style, id);
+                case ToolKind.Arrow:
+                    Point end = shift ? ArrowElement.Snap(_press, p) : p;
+                    return new ArrowElement(_press, end, ArrowElement.BowFor(style.Arrow, _press, end), style, id);
+                case ToolKind.Step:
+                    return new StepElement(_press, State.NextStep, shift ? ArrowElement.Snap(_press, p) : p, style, id);
+                case ToolKind.Blur:
+                    return new BlurElement(BoxGeometry.FromDrag(_press, p, shift, alt), style, id);
+                default:
+                    return new ShapeElement(Tool, BoxGeometry.FromDrag(_press, p, shift, alt), style, id);
+            }
+        }
+
+        private void FinishDrawing()
+        {
+            Element drawn = Draft;
+            Draft = null;
+            _stroke = null;
+            if (drawn is StrokeElement stroke)
+            {
+                drawn = stroke.Simplified();
+            }
+            else if (drawn is BlurElement && !drawn.PaintedBounds.IntersectsWith(State.Crop.ToRect()))
+            {
+                drawn = null;
+            }
+            if (drawn == null)
+            {
+                Raise();
+                return;
+            }
+            // A pencil is used for several strokes in a row; anything else is usually adjusted next.
+            _selected = drawn.Kind == ToolKind.Pencil ? (int?)null : drawn.Id;
+            Commit(State.Add(drawn));
+        }
+
+        private void Click()
+        {
+            if (_hit != null)
+            {
+                _selected = _hit.Id;
+                Raise();
+                return;
+            }
+            if (Tool == ToolKind.Step)
+            {
+                var step = new StepElement(_press, State.NextStep, null, _styles[(int)Tool]);
+                _selected = step.Id;
+                Commit(State.Add(step));
+                return;
+            }
+            bool wasSelected = _selected.HasValue;
+            _selected = null;
+            if (Tool == ToolKind.Text)
+            {
+                ToolStyle style = _styles[(int)Tool];
+                var text = new TextElement(_press, string.Empty, style);
+                Raise();
+                // The click marks the middle of the first line.
+                TextRequested?.Invoke((TextElement)text.Move(new Vector(0, -text.Box.Height / 2)));
+            }
+            else if (wasSelected)
+            {
+                Raise();
+            }
+        }
+
+        private Element HitTest(Point p, double tolerance)
+        {
+            Element precise = State.Elements.LastOrDefault(e => e.Hit(p, tolerance, generous: false));
+            return precise ?? (Tool == ToolKind.Select ? State.Elements.LastOrDefault(e => e.Hit(p, tolerance, generous: true)) : null);
+        }
+
+        private static bool TryHandle(IReadOnlyList<Handle> handles, Point p, double reach, out HandleKind kind)
+        {
+            // The last one wins a tie: end points matter more than the middle, edges' handles come after corners.
+            kind = default(HandleKind);
+            double best = reach;
+            bool found = false;
+            foreach (Handle handle in handles)
+            {
+                double distance = (handle.Position - p).Length;
+                if (distance <= best)
+                {
+                    best = distance;
+                    kind = handle.Kind;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        private static Vector Direction(Vector by, bool straight) =>
+            !straight ? by : Math.Abs(by.X) >= Math.Abs(by.Y) ? new Vector(by.X, 0) : new Vector(0, by.Y);
+
+        // ═══ Text ═══
+
+        /// <summary>The typed text. Empty removes the element, or adds nothing.</summary>
+        public void FinishText(TextElement element, string text)
+        {
+            bool exists = State.Find(element.Id) != null;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                _selected = null;
+                if (exists)
+                {
+                    Commit(State.Remove(element.Id));
+                }
+                else
+                {
+                    Raise();
+                }
+                return;
+            }
+            TextElement next = element.WithText(text);
+            _styles[(int)ToolKind.Text] = next.Style;
+            _selected = next.Id;
+            if (!exists)
+            {
+                Commit(State.Add(next));
+            }
+            else if (State.Find(element.Id) is TextElement before && (before.Text != text || !ReferenceEquals(before.Style, next.Style)))
+            {
+                Commit(State.Replace(next));
+            }
+            else
+            {
+                Raise();
+            }
+        }
+
+        // ═══ Crop ═══
+
+        public void ApplyCrop()
+        {
+            if (Tool != ToolKind.Crop || !CropDraft.HasValue)
+            {
+                return;
+            }
+            _gesture = Gesture.None;
+            Tool = ToolKind.Select;
+            CommitCrop(CropDraft);
+        }
+
+        private void CommitCrop(Rect? area)
+        {
+            CropDraft = null;
+            Rect r = area ?? State.Crop.ToRect();
+            PixelRect crop = PixelRect.FromEdges((int)Math.Round(r.Left), (int)Math.Round(r.Top), (int)Math.Round(r.Right), (int)Math.Round(r.Bottom));
+            if (crop.Width >= 1 && crop.Height >= 1 && !crop.Equals(State.Crop))
+            {
+                Commit(State.WithCrop(crop));
+            }
+            else
+            {
+                Raise();
+            }
+        }
+
+        private IReadOnlyList<Handle> HandlesOf(Rect area) => new ShapeElement(ToolKind.Rectangle, area, _styles[(int)ToolKind.Rectangle], int.MaxValue).Handles;
+
+        public void CancelCrop()
+        {
+            if (Tool == ToolKind.Crop)
+            {
+                SetTool(ToolKind.Select);
+            }
+        }
+
+        /// <summary>Back to the whole picture, still adjustable.</summary>
+        public void ResetCrop()
+        {
+            if (Tool == ToolKind.Crop)
+            {
+                CropDraft = State.Whole.ToRect();
+                Raise();
+            }
+        }
+
+        private void CropDown(Point p, double reach)
+        {
+            _cropStart = CropDraft ?? State.Whole.ToRect();
+            if (TryHandle(CropHandles, p, reach, out _handle))
+            {
+                _gesture = Gesture.CropHandle;
+            }
+            else
+            {
+                _gesture = WouldMove(p, 0) ? Gesture.CropMoving : Gesture.CropDrawing;
+                _press = Clamp(p);
+            }
+        }
+
+        private Point Clamp(Point p) => new Point(Math.Max(0, Math.Min(State.Whole.Width, p.X)), Math.Max(0, Math.Min(State.Whole.Height, p.Y)));
+
+        private Rect Clip(Rect r)
+        {
+            Rect clipped = Rect.Intersect(r, State.Whole.ToRect());
+            return clipped.IsEmpty ? new Rect(Clamp(r.TopLeft), new Size(0, 0)) : clipped;
+        }
+
+        private Rect Inside(Rect r) => new Rect(
+            Math.Max(0, Math.Min(State.Whole.Width - r.Width, r.X)),
+            Math.Max(0, Math.Min(State.Whole.Height - r.Height, r.Y)), r.Width, r.Height);
+
+        // ═══ Commands ═══
+
+        public void Undo() => Travel(_history.Undo);
+
+        public void Redo() => Travel(_history.Redo);
+
+        public void DeleteSelected()
+        {
+            if (Selected != null)
+            {
+                int id = _selected.Value;
+                _selected = null;
+                Commit(State.Remove(id));
+            }
+        }
+
+        public void Duplicate()
+        {
+            Element selected = Selected;
+            if (selected == null)
+            {
+                return;
+            }
+            Element copy = selected.Copy().Move(new Vector(12, 12));
+            if (copy is StepElement step)
+            {
+                copy = step.WithNumber(State.NextStep);
+            }
+            _selected = copy.Id;
+            Commit(State.Add(copy));
+        }
+
+        public void Reorder(int by)
+        {
+            if (Selected != null)
+            {
+                Commit(State.Reorder(_selected.Value, by));
+            }
+        }
+
+        public void Nudge(Vector by)
+        {
+            Element selected = Selected;
+            if (selected != null)
+            {
+                Commit(State.Replace(selected.Move(by)), "nudge:" + selected.Id);
+            }
+        }
+
+        public void Deselect()
+        {
+            _selected = null;
+            Raise();
+        }
+
+        /// <summary>
+        /// Editor keys. Ctrl + [ and ] are not here: where those characters are depends on the keyboard layout, so the
+        /// window finds them. False when the key means nothing here.
+        /// </summary>
+        public bool KeyDown(Key key, ModifierKeys modifiers)
+        {
+            bool ctrl = (modifiers & ModifierKeys.Control) != 0, shift = (modifiers & ModifierKeys.Shift) != 0;
+            if (ctrl)
+            {
+                switch (key)
+                {
+                    case Key.Z:
+                        if (shift)
+                        {
+                            Redo();
+                        }
+                        else
+                        {
+                            Undo();
+                        }
+                        return true;
+                    case Key.Y:
+                        Redo();
+                        return true;
+                    case Key.D:
+                        Duplicate();
+                        return true;
+                }
+                return false;
+            }
+            switch (key)
+            {
+                case Key.Delete:
+                case Key.Back:
+                    DeleteSelected();
+                    return true;
+                case Key.Left:
+                case Key.Right:
+                case Key.Up:
+                case Key.Down:
+                    double step = shift ? 10 : 1;
+                    Nudge(new Vector(
+                        key == Key.Left ? -step : key == Key.Right ? step : 0,
+                        key == Key.Up ? -step : key == Key.Down ? step : 0));
+                    return true;
+                case Key.Enter:
+                    if (Tool == ToolKind.Crop)
+                    {
+                        ApplyCrop();
+                        return true;
+                    }
+                    if (Selected is TextElement text)
+                    {
+                        TextRequested?.Invoke(text);
+                        return true;
+                    }
+                    return false;
+                case Key.Escape:
+                    return Escape();
+            }
+            if ((modifiers & ~ModifierKeys.Shift) == 0 && ToolOf(key) is ToolKind tool)
+            {
+                SetTool(tool);
+                return true;
+            }
+            return false;
+        }
+
+        public static ToolKind? ToolOf(Key key)
+        {
+            switch (key)
+            {
+                case Key.V: return ToolKind.Select;
+                case Key.P: return ToolKind.Pencil;
+                case Key.R: return ToolKind.Rectangle;
+                case Key.E: return ToolKind.Ellipse;
+                case Key.A: return ToolKind.Arrow;
+                case Key.S: return ToolKind.Step;
+                case Key.T: return ToolKind.Text;
+                case Key.B: return ToolKind.Blur;
+                case Key.C: return ToolKind.Crop;
+                default: return null;
+            }
+        }
+
+        /// <summary>One step back: the drag, then the crop, then the selection. False when nothing is left.</summary>
+        private bool Escape()
+        {
+            if (CancelGesture())
+            {
+                return true;
+            }
+            if (Tool == ToolKind.Crop)
+            {
+                CancelCrop();
+                return true;
+            }
+            if (_selected.HasValue)
+            {
+                Deselect();
+                return true;
+            }
+            return false;
+        }
+
+        private void Travel(Action step)
+        {
+            CancelGesture();
+            step();
+            if (Tool == ToolKind.Crop)
+            {
+                CropDraft = State.Crop.ToRect();
+            }
+            if (Selected == null)
+            {
+                _selected = null;
+            }
+            Raise();
+        }
+
+        private void Preview(Element changed)
+        {
+            _preview = State.Replace(changed);
+            Raise();
+        }
+
+        private void Commit(EditorState next, string series = null)
+        {
+            _preview = null;
+            _history.Commit(next, series);
+            Raise();
+        }
+
+        private void Raise() => Changed?.Invoke();
+    }
+}

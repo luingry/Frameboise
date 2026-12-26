@@ -1,0 +1,23 @@
+{
+  "id": "frameboise",
+  "version": "0.1.0",
+  "entryAssembly": "Frameboise.Module.dll",
+  "entryType": "Frameboise.FrameboiseModule",
+  "sdkVersion": 1,
+  "activation": "startup",
+  "settings": true,
+  "loadMode": "memory",
+  "releaseNotes": [
+    {
+      "version": "0.1.0",
+      "notes": [
+        "First release: screenshots with an annotation editor, plus video and GIF recording of any part of the screen.",
+        "Scrolling screenshots: scrolls a page, a folder or an app and joins it all in one tall image, with a live preview.",
+        "Copy text from the screen: T while choosing the area, or Ctrl + Shift + C in the editor. Offline.",
+        "The area picker recognizes windows and elements under the pointer; drag to choose a free area.",
+        "Editor: pencil, rectangle, ellipse, arrow, numbered steps, text, blur and crop, all editable after drawing.",
+        "Recordings are ready the moment you stop: MP4 encoded by the graphics card, or a compact GIF."
+      ]
+    }
+  ]
+}

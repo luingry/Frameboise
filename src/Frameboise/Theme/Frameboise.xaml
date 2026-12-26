@@ -1,0 +1,11 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Everything the module's own windows and pages add to the host theme. Each file merges what it references. -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Frameboise.Module;component/Theme/Tokens.xaml" />
+        <ResourceDictionary Source="/SwissTechKnife.Sdk;component/Theme/Typography.xaml" />
+        <ResourceDictionary Source="/Frameboise.Module;component/Theme/Icons.xaml" />
+        <ResourceDictionary Source="/Frameboise.Module;component/Theme/Brand.xaml" />
+        <ResourceDictionary Source="/Frameboise.Module;component/Theme/Controls.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>

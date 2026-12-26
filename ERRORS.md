@@ -1,8 +1,112 @@
 # Errors and solutions
 
+## 2026-12-26: the engine refuses a picture sent through stdin (`invalid_args`), only from some consoles
+
+- **Symptom:** `frameboise-engine.exe text` answered "not a picture that can be read" when the tests ran in a UTF-8 console, and worked from a process with no console.
+- **Cause:** on .NET Framework, `Process.StandardInput` is a `StreamWriter` with the console's input encoding, and it writes that encoding's byte order mark as soon as it is created, before anything goes to its `BaseStream`.
+- **Fix:** the engine skips a byte order mark at the start of its input (`read_input` in `text.rs`, as `parse_command` already did for commands), with a test.
+- **Prevention:** a program that reads binary stdin from .NET Framework must expect those three bytes.
+
 ## 2026-12-26: `error calling dlltool 'dlltool.exe': program not found` building the `windows` crate
 
 - **Symptom:** `cargo build` fails in `windows-threading`, `windows-result` and `windows-strings`. With the toolchain's own `dlltool` on `PATH`, it fails with `dlltool could not create import library ... CreateProcess`.
 - **Cause:** this PC's default Rust toolchain is `stable-x86_64-pc-windows-gnu`, whose bundled MinGW tools are incomplete. The `windows` crate needs a working `dlltool` on the GNU target.
 - **Fix:** build with `stable-x86_64-pc-windows-msvc`, which is installed along with the VS 2022 Build Tools. Verified with a probe on `windows` 0.62.2.
 - **Prevention:** pin the MSVC toolchain in `engine/rust-toolchain.toml` instead of relying on the machine default.
+
+## 2026-12-26: text of a card or row cut off instead of wrapping
+
+- **Symptom:** in the module page and in the action cards, a long description ran out of the button and lost its end. `TextWrapping` and `TextTrimming` had no effect.
+- **Cause:** the host's `Button` template lays its content out in a horizontal `StackPanel`, which measures children with unlimited width.
+- **Fix:** `Fb.Template.CardButton` in `Theme/Controls.xaml`, used by `Fb.Action` and `Fb.Row`: a template of our own with a plain `ContentPresenter`.
+- **Prevention:** a button whose content has more than one line needs that template.
+
+## 2026-12-26: gap between the trail and the head of a strongly bent arrow
+
+- **Symptom:** a visible break where the Frameboise arrow's trail meets its head, only with a large curve.
+- **Cause:** the neck was placed by the Bezier parameter `t`, treating it as if it were distance. On a bent curve the two differ.
+- **Fix:** `ArrowElement.Before(distance)` searches the parameter by the real distance to the tip; the head's axis and the neck both come from it. A test counts the separate pieces of the drawn arrow.
+
+## 2026-12-26: `Could not save settings` with a sharing violation from `File.Replace`
+
+- **Symptom:** `IOException: The process cannot access the file because it is being used by another process`, now and then, when saving right after another save.
+- **Cause (deduced):** something else, usually the antivirus, holds a file that was just written for a few milliseconds, and `File.Replace` does not wait. The settings store is the only writer, and it serializes its own writes.
+- **Fix:** `FileMover.Place` tries again for up to a quarter of a second, and is used by settings, images and recordings. Settings already on disk are not written again.
+
+## 2026-12-26: windows, clipboard and module tests without touching the desktop in use
+
+- **Symptom:** the overlay, the editor window, the clipboard and the module's life cycle can only be tested with real windows, which would take the focus and the clipboard of whoever is using the PC.
+- **Fix:** `WindowTests` starts the test program again on a window station of its own (`CreateWindowStation`, `CreateDesktop`, `STARTUPINFO.lpDesktop`). It has its own clipboard and focus, and nothing is ever visible. That part refuses to run on `WinSta0`.
+- **Limits of such a desktop:** `BitBlt` from the screen fails, so tests put a picture in `FrozenScreen.Source`; `RegisterHotKey` is refused; Desktop Duplication does not work. Outside a running `Application`, a `DispatcherSynchronizationContext` has to be set by hand, or code after `await` continues on another thread.
+
+## 2026-12-26: "Whole screen at once" did nothing in a borderless game
+
+- **Symptom:** found before release, from a probe: with Path of Exile 2 in front, `SHQueryUserNotificationState` returns `QUNS_BUSY` (2), and the code only accepted `QUNS_RUNNING_D3D_FULL_SCREEN` (3).
+- **Cause:** Windows reports Direct3D only for exclusive full screen. Most current games are borderless.
+- **Fix:** `FullscreenState.IsFullScreen` accepts both; the window in front still has to cover a whole monitor. A full-screen video counts too, which is acceptable because the mode is the user's choice.
+
+## 2026-12-26: `#[implement]` fails: cannot find `windows_core` in the crate root
+
+- **Cause:** the macro writes `::windows_core` paths, but the engine depends only on `windows`.
+- **Fix:** in `engine/src/main.rs`, `extern crate self as windows_core;` plus `use windows::core::*;`.
+
+## 2026-12-26: NVIDIA's encoder refuses the output type (0xC00D6D76) and the engine falls back to software
+
+- **Cause:** the peak buffer was too large for the requested H.264 level. Without a level, the encoder declared 5.1 or 6.1 for 1080p60.
+- **Fix:** do not set `MF_MT_MPEG2_LEVEL`; set `AVEncCommonBufferSize` to one second at the peak rate, in bytes. 1080p60 is then declared as level 4.2.
+- **Expected:** very small and very wide H.264 areas (100x40 and 5120x1440 were seen) fail with the same code and are recorded by the processor, with a warning.
+
+## 2026-12-26: video from the software H.264 encoder starts one frame late
+
+- **Cause:** with B-frames, Microsoft's encoder shifts every sample time by one frame.
+- **Fix:** measure the shift on the first output and subtract it from all of them (`Worker::display_time` in `video.rs`).
+
+## 2026-12-26: AAC sound is 21 ms early after the edit list
+
+- **Cause:** Microsoft's AAC encoder adds no priming, while the edit list skipped 1024 samples.
+- **Fix:** feed 1024 silent samples first.
+
+## 2026-12-26: VMAF near 18 on a visibly good encode
+
+- **Cause:** `setpts=N` on inputs with different time bases pairs the wrong frames.
+- **Fix:** `settb=1/60,setpts=N` on both inputs, and never two sweeps on the same temporary files.
+
+## 2026-12-26: the page and the settings scroll far too much with SmoothMice running
+
+- **Symptom:** in the development host, one turn of the wheel jumped past the target.
+- **Cause:** WPF's `ScrollViewer` moves a fixed 48 px per message and ignores `Delta`; SmoothMice sends a notch as dozens of small deltas. SwissTechKnife corrects this for its own process (its `ERRORS.md`, 2026-10-26), but the development host is another process.
+- **Fix:** the correction now lives in the SDK and its theme turns it on; `lib/SwissTechKnife.Sdk.dll` was refreshed. `WheelSteps` also replaces the sums of fractions in the editor and the picker: 15 times 8/120 can add up to 0.9999 and lose the notch, and a remainder survived a change of direction.
+- **Prevention:** the host's `docs/MODULES.md`, *Mouse wheel*. A test sends 15 messages of 8 and expects one notch.
+
+## 2026-12-26: the editor's controls stop following the picture
+
+- **Symptom:** the picture moves and the controls come back where they were.
+- **Cause:** dragging the controls once pinned them to the screen for good, and so did a click on their background with a pixel of jitter. Harmless while the capture could not move; found by reading the code, not by watching it happen.
+- **Fix:** a drag needs more than 3 px, and the place given to the controls moves along with the picture (`EditorView.Follow`). After a movement they are placed again even with the pointer over them.
+- **Prevention:** the window test checks where the controls are, not only that they fade.
+
+## 2026-12-26: a scrolling screenshot of a small list ends early, or repeats a band
+
+- **Symptom:** found in simulated pages: a window whose list is a small part of it stopped at 1500 of 4000 rows, and sparse side panels were taken for a footer hundreds of pixels tall.
+- **Cause:** a frame that went too far was read as "nothing moved", because almost everything around the list is still. And cells near the edges, with no counterpart in the other frame, counted as fixed.
+- **Fix:** `Movement.Unclear` separates "most is still, but a good part changed" from "nothing moved", and goes back in smaller steps. Fixed cells need a counterpart to compare with, and a strip where nothing passes is a side panel (`Stitcher.FindStill`).
+- **Prevention:** `Scroll:` tests print the fixed bars found (`fixed top+bottom`); a page without bars has to print `0+0`.
+
+## 2026-12-26: the DevHost takes 300 MB
+
+- **Symptom:** 296 MB in Task Manager after a few captures, with nothing open but the page.
+- **Cause:** two things. A WPF window on the graphics card makes the NVIDIA driver keep some 200 MB in the process. And the pixels of closed captures stay until the next collection, which an idle process never needs.
+- **Fix:** `RenderMode.SoftwareOnly` in the DevHost, and `Core/MemoryCare`: a collection off the UI thread shortly after each use, hidden windows closed after two minutes. The driver's DLLs are still loaded, since WPF asks it about the card; what is gone is the device.
+- **Prevention:** `Memory:` tests fail above 50 MB at rest. Committed memory levels off around 200 MB on the third capture; one that grows with each capture is a leak.
+
+## 2026-12-26: `RenderOptions.SetBitmapScalingMode` has no effect on a `DrawingVisual`
+
+- **Symptom:** moving the picture took 50 to 100 ms per frame in software, and the fine filter below 100% zoom never applied.
+- **Cause:** the property only reaches a `UIElement`. On a plain visual nothing reads it, and there is no error: pictures always use the linear filter, four times slower than copying pixels.
+- **Fix:** `Ui/PixelVisual` sets `VisualBitmapScalingMode`. A test compares both filters.
+
+## CI: `Tests failed.` although every test passed (exit code 0xC000000D)
+
+- **Seen in:** Tamarillo, 2026-10-19. Not yet seen here; the workflow already has the fix.
+- **Cause:** on GitHub's Windows Server runner a test process that used WinRT or Media Foundation can fail fast while tearing down, after `Main` returned 0.
+- **Fix:** `module-release.yml` builds with `-SkipTests` and runs the tests in a step of their own, judged by the `N passed, 0 failed` line. Locally `scripts/build.ps1` still uses the exit code.

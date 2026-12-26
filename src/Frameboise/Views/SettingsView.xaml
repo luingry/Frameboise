@@ -1,0 +1,126 @@
+<UserControl x:Class="Frameboise.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:SwissTechKnife.Sdk;assembly=SwissTechKnife.Sdk"
+             xmlns:fb="clr-namespace:Frameboise.Ui">
+    <!-- Host "Settings" tab (inside the details dialog card: no nested cards). Changes apply immediately. -->
+    <StackPanel>
+        <TextBlock Text="{fb:Loc Settings.Shortcuts}" Style="{StaticResource Text.Overline}" />
+        <StackPanel x:Name="Shortcuts" />
+
+        <TextBlock Text="{fb:Loc Settings.Capture}" Style="{StaticResource Text.Overline}" Margin="0,28,0,0" />
+        <CheckBox x:Name="Recognize" Style="{StaticResource Switch}" Margin="0,12,0,0">
+            <StackPanel>
+                <TextBlock Text="{fb:Loc Settings.Recognize}" Style="{StaticResource Text.BodyStrong}" />
+                <TextBlock Text="{fb:Loc Settings.Recognize.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            </StackPanel>
+        </CheckBox>
+        <CheckBox x:Name="CloseAfterCopy" Style="{StaticResource Switch}" Margin="0,14,0,0">
+            <StackPanel>
+                <TextBlock Text="{fb:Loc Settings.CloseAfterCopy}" Style="{StaticResource Text.BodyStrong}" />
+                <TextBlock Text="{fb:Loc Settings.CloseAfterCopy.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            </StackPanel>
+        </CheckBox>
+        <TextBlock Text="{fb:Loc Settings.Games}" Style="{StaticResource Text.BodyStrong}" Margin="0,16,0,0" />
+        <Border Style="{StaticResource Segmented.Container}" HorizontalAlignment="Left" Margin="0,8,0,0">
+            <ui:SegmentedPanel>
+                <RadioButton x:Name="GamesArea" Style="{StaticResource Segmented.Item}" GroupName="FbGames" Content="{fb:Loc Settings.Games.Area}" />
+                <RadioButton x:Name="GamesWhole" Style="{StaticResource Segmented.Item}" GroupName="FbGames" Content="{fb:Loc Settings.Games.Whole}" />
+            </ui:SegmentedPanel>
+        </Border>
+        <TextBlock Text="{fb:Loc Settings.Games.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,8,0,0" />
+
+        <TextBlock Text="{fb:Loc Settings.Saving}" Style="{StaticResource Text.Overline}" Margin="0,28,0,0" />
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                <TextBlock Text="{fb:Loc Settings.Folder}" Style="{StaticResource Text.BodyStrong}" />
+                <TextBlock x:Name="Folder" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="FolderReset" Style="{StaticResource Button.Ghost}" Content="{fb:Loc Settings.Folder.Default}" Margin="0,0,8,0" />
+                <Button x:Name="FolderChoose" Style="{StaticResource Button.Secondary}" ui:Ui.Icon="&#xE838;" Content="{fb:Loc Settings.Folder.Choose}" />
+            </StackPanel>
+        </Grid>
+        <CheckBox x:Name="AutoSave" Style="{StaticResource Switch}" Margin="0,14,0,0">
+            <StackPanel>
+                <TextBlock Text="{fb:Loc Settings.AutoSave}" Style="{StaticResource Text.BodyStrong}" />
+                <TextBlock Text="{fb:Loc Settings.AutoSave.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            </StackPanel>
+        </CheckBox>
+
+        <TextBlock Text="{fb:Loc Settings.Recording}" Style="{StaticResource Text.Overline}" Margin="0,28,0,0" />
+        <CheckBox x:Name="Pointer" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="{fb:Loc Settings.Pointer}" />
+        <CheckBox x:Name="Countdown" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="{fb:Loc Settings.Countdown}" />
+
+        <TextBlock Text="{fb:Loc Settings.Video}" Style="{StaticResource Text.Overline}" Margin="0,28,0,0" />
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{fb:Loc Settings.Rate}" Style="{StaticResource Text.BodyStrong}" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Style="{StaticResource Segmented.Container}">
+                <ui:SegmentedPanel>
+                    <RadioButton x:Name="Rate30" Style="{StaticResource Segmented.Item}" GroupName="FbRate" Content="30 fps" />
+                    <RadioButton x:Name="Rate60" Style="{StaticResource Segmented.Item}" GroupName="FbRate" Content="60 fps" />
+                </ui:SegmentedPanel>
+            </Border>
+        </Grid>
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                <TextBlock Text="{fb:Loc Settings.Quality}" Style="{StaticResource Text.BodyStrong}" />
+                <TextBlock Text="{fb:Loc Settings.Quality.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            </StackPanel>
+            <Border Grid.Column="1" Style="{StaticResource Segmented.Container}" VerticalAlignment="Center">
+                <ui:SegmentedPanel>
+                    <RadioButton x:Name="Balanced" Style="{StaticResource Segmented.Item}" GroupName="FbQuality" Content="{fb:Loc Settings.Quality.Balanced}" />
+                    <RadioButton x:Name="High" Style="{StaticResource Segmented.Item}" GroupName="FbQuality" Content="{fb:Loc Settings.Quality.High}" />
+                </ui:SegmentedPanel>
+            </Border>
+        </Grid>
+        <CheckBox x:Name="Hevc" Style="{StaticResource Switch}" Margin="0,16,0,0" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock Text="{fb:Loc Settings.Hevc}" Style="{StaticResource Text.BodyStrong}" />
+                <TextBlock Text="{fb:Loc Settings.Hevc.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            </StackPanel>
+        </CheckBox>
+        <CheckBox x:Name="SystemSound" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="{fb:Loc Settings.SystemSound}" />
+        <CheckBox x:Name="Microphone" Style="{StaticResource Switch}" Margin="0,12,0,0" Content="{fb:Loc Settings.Microphone}" />
+
+        <TextBlock Text="GIF" Style="{StaticResource Text.Overline}" Margin="0,28,0,0" />
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{fb:Loc Settings.Rate}" Style="{StaticResource Text.BodyStrong}" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Style="{StaticResource Segmented.Container}">
+                <ui:SegmentedPanel>
+                    <RadioButton x:Name="Gif10" Style="{StaticResource Segmented.Item}" GroupName="FbGifRate" Content="10 fps" />
+                    <RadioButton x:Name="Gif20" Style="{StaticResource Segmented.Item}" GroupName="FbGifRate" Content="20 fps" />
+                    <RadioButton x:Name="Gif25" Style="{StaticResource Segmented.Item}" GroupName="FbGifRate" Content="25 fps" />
+                </ui:SegmentedPanel>
+            </Border>
+        </Grid>
+        <CheckBox x:Name="GifOriginal" Style="{StaticResource Switch}" Margin="0,16,0,0">
+            <StackPanel>
+                <TextBlock Text="{fb:Loc Settings.GifOriginal}" Style="{StaticResource Text.BodyStrong}" />
+                <TextBlock Text="{fb:Loc Settings.GifOriginal.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            </StackPanel>
+        </CheckBox>
+        <CheckBox x:Name="GifDither" Style="{StaticResource Switch}" Margin="0,14,0,0">
+            <StackPanel>
+                <TextBlock Text="{fb:Loc Settings.GifDither}" Style="{StaticResource Text.BodyStrong}" />
+                <TextBlock Text="{fb:Loc Settings.GifDither.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            </StackPanel>
+        </CheckBox>
+    </StackPanel>
+</UserControl>

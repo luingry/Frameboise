@@ -7,17 +7,21 @@ Frame + framboise. Written on 2026-12-26 for whoever implements it, with no othe
 | Phase | Delivers | State |
 |---|---|---|
 | Brand | Name, vector logo, rasters, catalog tile | **Done** |
-| 0 | Scaffold and three risk probes | Pending |
-| 1 | Module shell: shortcuts, settings, page | Pending |
-| 2 | Capture and selection overlay | Pending |
-| 3 | Editor core: view, zoom, selection, undo, copy, save | Pending |
-| 4 | All annotation tools | Pending |
-| 5 | Adaptive detection of elements | Pending |
-| 6 | Video recording engine | Pending |
-| 7 | GIF | Pending |
-| 8 | Audio | Pending |
-| 9 | Games and hardening | Pending |
-| 10 | Package, CI, catalog | Pending |
+| 0 | Scaffold and three risk probes | **Done**, except exclusive full screen |
+| 1 | Module shell: shortcuts, settings, page | Implemented, to try in the host |
+| 2 | Capture and selection overlay | Implemented, to try on the real desktop |
+| 3 | Editor core: view, zoom, selection, undo, copy, save | Implemented and tested |
+| 4 | All annotation tools | Implemented and tested |
+| 5 | Adaptive detection of elements | Implemented, to try on real apps |
+| 6 | Video recording engine | Implemented and tested with synthetic frames, to try on the real screen |
+| 7 | GIF | Implemented and tested with synthetic frames, to try on the real screen |
+| 8 | Audio | Implemented, to try with real devices |
+| 9 | Games and hardening | Code in place; no case measured in a game yet |
+| 10 | Package, CI, catalog | Package, catalog entry and workflow ready; nothing published |
+| 11 | Scrolling screenshot (R25) | Implemented and tested with simulated pages, to try on real applications |
+| 12 | Copy text (R28) | Implemented and tested, to try on real applications |
+
+"To try" means the code runs in tests that use no real screen, sound or shortcut, because the owner was using the PC. The list of what is left to check by hand is in section 8.
 
 Phases 0 to 4 already make a useful screenshot tool. Each phase ends with something the owner can test in the host.
 
@@ -33,7 +37,7 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 **Screenshot editor**
 
 - R5. Opens automatically and fast after the capture, almost full screen, not zoomed by default. Ctrl + wheel zooms.
-- R6. Toolbar at the top: pencil, rectangle, ellipse (Shift locks a circle), crop, blur, arrow, step, text.
+- R6. Toolbar: pencil, rectangle, ellipse (Shift locks a circle), crop, blur, arrow, step, text. *Changed on 2026-12-26 by R19.*
 - R7. Step: each click adds a numbered marker that increments; a tip can be pulled out of the circle to any point.
 - R8. Text: font family, size, bold, italic, underline, strikethrough.
 - R9. Blur: select an area; it applies on release.
@@ -41,6 +45,16 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R11. Arrow styles: solid, dotted, dashed. The solid one has personality: a trail that ends in a thin point and a subtly rounded head. The plain, classic arrow stays selectable.
 - R12. With a tool active, the wheel controls its size: line thickness (pencil, rectangle, ellipse, arrow), blur intensity, step circle size, text size.
 - R13. Save (asks where) and Copy buttons in the toolbar. Elements stack; Ctrl + C copies the edited result.
+- R19. (2026-12-26) The screenshot does not open in a window of its own: it stays where it was captured, with the controls floating above it, as in Lightshot.
+- R20. (2026-12-26) The card of a finished recording has a button that opens the file's location.
+- R21. (2026-12-26) One save folder for screenshots, videos and GIFs, used without asking while *Save automatically* is on: a recording when it ends, a screenshot when Save or Ctrl + S is used.
+- R22. (2026-12-26) The selected area is cut out and pinned at once, with no frozen screen around it. Replaces the dimmed screen of R19.
+- R23. (2026-12-26) Elements can be placed outside the picture. The exported image grows to include them; the added area is the capture itself, blurred, and nothing else of the screen.
+- R24. (2026-12-26) The controls fade out while the picture moves and come back when it stops. Save and Copy are icons only.
+- R25. (2026-12-26) A shortcut for a scrolling screenshot: it scrolls a browser page, Explorer or an application, joins the frames into one tall image, and shows a miniature of the result growing. Fast and reliable.
+- R26. (2026-12-26) On the module page, the four functions take one row each: icon, name and text, shortcut. Nothing is cut off.
+- R27. (2026-12-26) At most 50 MB of memory while running, as Task Manager shows it. What has not been used for two minutes is let go, and opening must stay imperceptible.
+- R28. (2026-12-26) Light text recognition: copy the text of a screenshot, or of the area being chosen.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -81,19 +95,24 @@ These are single short runs, enough to choose a design, not benchmarks. The game
 | Topic | Decision |
 |---|---|
 | Shape | SwissTechKnife module only, `activation: startup`, `loadMode: memory`. No standalone app. A DevHost runs it during development, as in Tamarillo. |
-| Default shortcuts | Screenshot `Ctrl+PrtSc`, video `Shift+PrtSc`, GIF `Ctrl+Shift+PrtSc`. Plain `PrtSc` belongs to the Windows 11 Snipping Tool unless the user turns that off. Avoid Ctrl+Alt defaults: that is AltGr on ABNT2 keyboards. |
+| Default shortcuts | Screenshot `Ctrl+PrtSc`, video `Shift+PrtSc`, GIF `Ctrl+Shift+PrtSc`, scrolling screenshot `Ctrl+Alt+PrtSc`. Plain `PrtSc` belongs to the Windows 11 Snipping Tool unless the user turns that off. Avoid Ctrl+Alt defaults: that is AltGr on ABNT2 keyboards. The scrolling one is the exception, because AltGr + PrtSc types nothing. |
 | Shortcut mechanism | `RegisterHotKey` on a message-only window. No keyboard hook, so there is nothing at idle and nothing for an anti-cheat to object to. |
 | Stopping a recording | The same shortcut that started it, or the pill's Stop button. |
 | "No zoom" when the image is larger than the window | Opens at 100% (one image pixel per screen pixel) when it fits. When it does not, as with a full-screen capture, it opens fitted. `Ctrl+0` fits, `Ctrl+1` is 100%. |
 | Recording area | One monitor per recording. A selection across two monitors is clamped to the one holding most of it. Screenshots may span monitors. |
-| Recording files | Written straight to `Videos\Frameboise` (configurable). After stopping, a card offers Open, Copy file, Save as and Delete. |
-| Ctrl + C in the editor | Copies and keeps the editor open. A setting closes it after copying (off by default). |
+| Save folder | One for every capture: `Videos\Frameboise` unless changed. Videos rather than Pictures, because OneDrive often uploads Pictures and recordings are large. |
+| *Save automatically* | On by default. Off, a screenshot opens the save dialog, and the card of a recording waits with *Save…*; closing it asks, then sends the file to the Recycle Bin. The file is recorded in the save folder either way, so nothing is lost if the host closes first. Ctrl + Shift + S always asks where. |
+| Copy and Save in the editor | Both finish the screenshot and close it, as in Lightshot. A setting keeps it open. |
 | Audio | Not in the request, but expected in game video: system sound on, microphone off, both switchable. GIF has none. |
 | File size (R18) | Quality is fixed at "no visible difference" and size is what gets minimized, never the reverse. Targets and techniques in 4.8. |
 | Video format | Always `.mp4`, whatever the codec or setting (owner's requirement). |
 | Video codec | H.264 by default, because it plays and uploads everywhere. A **Smaller files (HEVC)** setting appears when the GPU supports it, with a note that some browsers and apps do not play it. |
 | Undo and redo | Added: an editor with stacked elements needs it. |
-| Not in scope | Cloud upload, OCR, scrolling capture, webcam, instant replay buffer, rotation of elements, AV1 output. |
+| Memory after use (R27) | One single-shot timer that exists only after a use: 1.5 s later the pixels of the capture are collected off the UI thread, and after two minutes the hidden picker windows go too. The next shortcut creates them again in about 40 ms. The working set is never trimmed by force: that only moves the cost to the next use. |
+| Graphics card in the interface | The DevHost draws in software. A WPF window on the graphics card keeps some 200 MB of driver memory in the process, against 26 MB in all without it. Inside SwissTechKnife that choice belongs to the host. |
+| Drawing without the card | Movement repaints only what changed: the picker draws the area over a still, dimmed screen; the editor's shadow is made of ready pieces instead of an effect; `PixelVisual` sets the picture filter, which `RenderOptions` silently ignores on a `DrawingVisual`. |
+| Text recognition (R28) | `Windows.Media.Ocr`, part of Windows: offline, no package, no model to ship. It runs in `frameboise-engine.exe text`, so its memory ends with the process and the module stays as light. The picture is read at twice its size up to 12 MP; tall ones go in parts that overlap. `engine/src/reading.rs` puts the lines in reading order: columns one after the other, cells of a table separated by tabs. In the editor: a button and Ctrl + Shift + C. In the picker: T, so there is no fifth global shortcut. Blurs are applied before reading, other annotations are not. The text is never logged. It reads the languages that Windows has recognition for. |
+| Not in scope | Cloud upload, sideways scrolling, webcam, instant replay buffer, rotation of elements, AV1 output. |
 
 ## 3. Architecture
 
@@ -122,6 +141,7 @@ Frameboise/
     Detection/                WindowProvider, UiaProvider, VisualProvider, DetectionService
     Overlay/                  OverlayWindow, SelectionVisual
     Editor/                   EditorWindow, EditorCanvas, EditorState, Elements/, Tools/, Toolbar/, Export
+    Scrolling/                ScrollShot, ScrollLoop, Stitcher, ScrollMatch, ScreenArea, ScrollPanel
     Recording/                RecorderSession, RecordingPill, RecordingFrame, ResultCard
     Native/  Theme/  Views/   P/Invoke; Brand, Tokens, Icons, Controls; HomeView, SettingsView
   src/Frameboise.DevHost/     runs without the host; --snapshot <dir> [en|pt-BR]
@@ -135,7 +155,8 @@ Tamarillo (`../Tamarillo`) is the closest sibling: copy its project files, `buil
 
 | Moment | Budget |
 |---|---|
-| Idle | 0% CPU, 0 timers, 0 hooks, 0 child processes, under 5 MB added to the host |
+| Idle | 0% CPU, 0 timers (one single-shot during the two minutes after a use), 0 hooks, 0 child processes, under 5 MB added to the host |
+| Memory of the process, page open | 50 MB in Task Manager, also while capturing and editing an ordinary screen |
 | Shortcut to preview visible | 100 ms, p95 |
 | Selection released to editor painted | 150 ms, p95 |
 | Zoom, drag, draw | One frame; no gap over 25 ms on a 2560x1080 image |
@@ -182,17 +203,17 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 ### 4.3 Editor (R5 to R14)
 
-**Window.** 94% of the work area of the monitor captured, custom title bar, opens at its final size. The image paints first; the toolbar's heavier parts (font list, pickers) are created on first use.
+**Window.** Borderless and transparent, over every monitor the area touches, showing only the cut-out area, in the same place and at 100%. The picker stays up until the editor's first frame is painted, so nothing blinks. The base image is all of those monitors and the area is its crop, so it can be moved or enlarged later. It stays on top of other applications, except when it covers at least 90% of a monitor, a question is open or a full-screen game is in front; then it goes right behind, with the edits kept. One editor at a time: a new capture closes it, or asks when there are edits.
 
 **State.** `EditorState` is immutable: base image, crop rectangle, ordered list of elements. An edit creates a new state; undo and redo are a stack of states. The base image is never modified, so every edit stays reversible, crop and blur included.
 
 **Rendering.** One `EditorCanvas` with a `DrawingVisual` per element; only the changed one redraws. Zoom and pan are a transform. Nearest-neighbor at 100% and above, high quality below.
 
-**Toolbar.** Fixed height, at the top: tools on the left, options of the active tool in the middle (they cross-fade when the tool changes), undo, redo, zoom level, Save and Copy (primary) on the right. Below about 1100 px wide, options move to a second row.
+**Controls.** Two floating bars: options of the active tool (they cross-fade when the tool changes) with the size of the area, and tools, undo, redo, zoom level (only when not 100%), Save, Copy (primary) and Close. Above the area when they fit, else below, else over its top edge, always on the monitor that holds most of it (`ControlsPlacement`). They follow the area and can be dragged by their background, after which they follow it from the place they were given, and turn see-through while something is drawn below them. They fade out while the picture moves or its edges are dragged, and return on release or after 0.4 s of rest.
 
 | Tool | Key | Options | Wheel (range) |
 |---|---|---|---|
-| Select | V | Options of the selected element | Scrolls the view |
+| Select | V | Options of the selected element; with none selected, a drag moves the picture and its edges crop it | Scrolls the view when it does not fit |
 | Pencil | P | Color, thickness | Thickness (1 to 40 px) |
 | Rectangle | R | Outline style, thickness, color, background or none | Thickness (1 to 40 px) |
 | Ellipse | E | Same as rectangle; Shift locks a circle | Thickness (1 to 40 px) |
@@ -242,8 +263,20 @@ The classic style is a straight shaft with a plain triangular head. Dashed and d
 
 - Render at image resolution, whatever the zoom, through the same drawing code as the screen.
 - Clipboard: `PNG` and `CF_DIBV5`, with retries while another app holds it. Confirm with a short in-window message.
-- Save: system save dialog, PNG by default, JPEG optional, last folder remembered. Saved files use the compact encoder in 4.8; the clipboard uses the fast one. Name: `Frameboise 2026-12-26 14.03.22.png`. Write to a temporary file, then rename.
-- Closing with edits that were neither copied nor saved asks once, inside the window.
+- Save: PNG in the save folder under a name still free, or the system save dialog (PNG or JPEG, last folder remembered) when *Save automatically* is off or with Ctrl + Shift + S. Saved files use the compact encoder in 4.8; the clipboard uses the fast one. Name: `Frameboise 2026-12-26 14.03.22.png`. Write to a temporary file, then rename. After saving and closing, the host's notification says where the file is.
+- Closing with edits that were neither copied nor saved asks once, over the picture.
+
+### 4.3b Scrolling screenshot (R25)
+
+- The picker chooses the area; the pointer then goes to a free point of it, and a worker thread turns the wheel (`SendInput`), which works in any application. UI Automation's scroll pattern was left out: many applications do not have it, or report it wrong.
+- **It works by looking, not by waiting a fixed time.** After each turn it grabs the area every 12 ms until two frames are equal, finds how far the content moved, appends only the new rows, and turns again by up to 68% of what passes between the bars. The distance of one notch is learned from the page.
+- **Matching.** Each frame becomes a grid of light and contrast, one row by strips of about 48 px. Cells with nothing to recognize do not vote. Some samples pick 12 candidate distances, then every cell checks them. Identical rows are resolved by the expected distance.
+- **What stays still.** Bars and floating buttons are found by cells that are pixel-equal while the content next to them passes, and appear once. A strip where nothing passes is a side panel and goes along with the content.
+- **Ends.** Three turns with no effect are the end, because pages load more content there. If a frame cannot be placed, it goes back and on in smaller steps; after that it stops and keeps what was joined, with a notice.
+- **Never on the wrong window.** It turns the wheel only with the pointer over the window it began on and no key or button held; otherwise it pauses. Refused over a full-screen game.
+- The shortcut again or *Finish* ends it, `Esc` cancels. `Esc` is a registered shortcut only while it scrolls.
+- The preview sits beside the area, on another monitor, or in a corner if Windows can keep it out of captures. It adds only the new rows, reduced.
+- Largest picture: 30,000 rows or 60 megapixels. In the editor it opens reduced to what is readable, and the wheel moves along it.
 
 ### 4.4 Recording interface
 
@@ -251,7 +284,7 @@ The classic style is a straight shaft with a plain triangular head. Dashed and d
 - Click-through corners mark the area, just outside it. A small pill shows a red dot, time, file size, Pause, Stop and Discard (second click confirms).
 - Both use `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` (Windows 10 2004 and later) so they never appear in the recording. On older systems, keep them outside the area.
 - When the area is the whole monitor, the pill goes to another monitor; with only one, it is hidden and the shortcut stops the recording.
-- When it ends, a card shows a thumbnail with Open, Copy file, Save as (a rename when on the same volume) and Delete.
+- When it ends, a card shows a thumbnail with Open, Open file location, Copy file, Save as (a rename when on the same volume) and Delete. With *Save automatically* off: Save, Open and Copy file until it is saved.
 
 ### 4.5 Engine (R15, R16)
 
@@ -281,7 +314,7 @@ Events: `started`, `progress` (once per second), `warning`, `stopped` (path, dur
 - Scale on the GPU, then read back only the changed rectangle.
 - One below-normal thread builds a palette of up to 256 colors per changed area (histogram and median cut), reuses the previous palette when it still fits, and appends the LZW data.
 - If it falls behind, extend the previous frame's delay instead of queuing.
-- Rates that GIF can represent exactly: 10, 20 (default), 25 fps. Width up to 1280 px by default; original size optional.
+- Rates that GIF can represent exactly: 10, 20 (default), 25 fps. Width up to 960 px by default; original size optional.
 - No dithering by default: sharper and smaller for interfaces. A setting enables it.
 - Size techniques in 4.8.
 - The pill shows the size growing, because GIF files get large.
@@ -302,11 +335,11 @@ Events: `started`, `progress` (once per second), `warning`, `stopped` (path, dur
 
 ### 4.7 Settings and module page
 
-Settings tab: the three shortcuts (with conflict detection and an explanation when Windows owns the key), recognize elements, full-screen game behavior, close after copying, recording folder, fps (30, 60), quality (Balanced by default, High), smaller files (HEVC), pointer, system sound, microphone, countdown, GIF rate and width.
+Settings tab: the four shortcuts (with conflict detection and an explanation when Windows owns the key), recognize elements, full-screen game behavior, close after copying or saving, save folder, save automatically, fps (30, 60), quality (Balanced by default, High), smaller files (HEVC), pointer, system sound, microphone, countdown, GIF rate and width.
 
 If the user picks plain `PrtSc` while Windows owns it, explain it and offer to open the Windows keyboard settings page. Do not change that setting for them.
 
-Page: three large actions with their shortcuts and the recent recordings. Tray menu: Screenshot, Record video, Record GIF, Open recordings folder.
+Page: the four functions, one per row with its shortcut, and the recent recordings. Tray menu: Screenshot, Record video, Record GIF, Open recordings folder.
 
 ### 4.8 Small files, same quality (R18)
 
@@ -408,3 +441,76 @@ Catalog entry fields:
 ```
 
 A quick web search found no app named Frameboise. Trademarks and domains were not checked.
+
+## 8. Results
+
+### Probes of phase 0 (2026-12-26, owner's PC)
+
+| Question | Answer |
+|---|---|
+| Are the default shortcuts free? | Yes, all three, with ShareX and SwissTechKnife running. Plain `PrtSc` is taken |
+| What does `SHQueryUserNotificationState` say over a borderless game? | `QUNS_BUSY`, not the Direct3D full-screen state. So it does not tell a game from another full-screen app: *Whole screen at once* accepts both states, and choosing the area stays the default |
+| Does GDI see a borderless game? | Yes: Path of Exile 2 at 2560x1080 was not black. One copy took 41 ms with the game running |
+| And an exclusive full-screen game? | Not probed |
+
+### Measured without a real screen
+
+| What | Result |
+|---|---|
+| Idle module, 4 s | 0 to 16 ms of processor in all, no timer, no engine process |
+| Memory in Task Manager, page and settings open | 26 MB on the real desktop with a hidden window (296 MB before, in the owner's DevHost) |
+| The same during a session, monitors of 2560x1080 and 1920x1080 | Picker open 37 MB, editor 39, after copying 47, closed 36; the same after seven captures |
+| Shortcut to picker visible | 20 to 60 ms, also after the two minutes |
+| New process to page drawn | About 0.55 s, of which some 0.25 s are .NET and WPF starting |
+| Processor per frame in software, 1920x1080 | Choosing an area 5 ms, near the whole screen 20; drawing 12; moving a 1000x600 picture 14 (52 before), the whole screen 27 (103 before) |
+| PNG against the Windows encoder | Interface 2,514 vs 64,270 bytes; gradient 22,974 vs 50,714; noise 101,243 vs 101,347 |
+| Scrolling: comparing two 1920x1040 frames | 7 to 10 ms |
+| Scrolling: 1900x14000 page with smooth scrolling, simulated | 26 turns, 5.8 s |
+| Copying a 1320x9600 picture with one element | About 250 ms, on the UI thread; it grows with the size, so close to 60 megapixels it should take over a second (not measured) |
+
+### Engine (synthetic 1080p60 frames, NVIDIA encoder, with a game running)
+
+| What | Result |
+|---|---|
+| Stop to closed file | 163 ms (H.264 with sound), 71 ms (HEVC), 35 ms (GIF), recordings of about 8 s |
+| Processor and memory | H.264 0.69% and 84 MB; HEVC 0.68% and 81 MB; GIF 720p at 20 fps 1.92% and 73 MB |
+| Process killed after 5 s | The file plays, with 4.02 s |
+| Sound against image | Test clicks at each second decoded on the exact millisecond |
+| Dropped frames | Usually 0, with bursts of up to a third of a 6 s run while the game kept the GPU at about 90%. 20 runs with other GPU priorities and a larger pool lost 2 frames in all and showed no difference, so the engine keeps yielding to the game |
+| Real capture | One 3 s recording of the secondary monitor with system sound and one still: correct format, size and duration. Neither was looked at |
+
+**Quality values (4.8).** Balanced is 55 and High is 70, for both codecs (65 and 80 until 2026-12-26). 55 meets the floor on clips closer to real use: interface scrolling 736 kbps, 97.7/94.5; camera pan 857, 99.1/91.5; pan with rotation and grain 2590, 99.4/91.8 (3924 at 65), or 1436 with HEVC. The table below is the first sweep; its fractal alone falls slightly short at 55. kbps, then VMAF mean / 1st percentile, 1920x1080 at 60 fps:
+
+| Clip | Codec | 40 | 60 | 65 | 70 | 80 |
+|---|---|---|---|---|---|---|
+| Text | H.264 | 514, 94.8/91.9 | 624, 98.2/95.4 | - | 659, 98.8/95.9 | 722, 99.3/96.2 |
+| Text | HEVC | 359, 93.7/90.2 | 437, 97.8/94.8 | - | 464, 98.8/96.0 | 502, 98.7/95.7 |
+| Colored text | H.264 | 877, 92.2/89.7 | 1985, 96.8/94.5 | 2305, 97.0/94.7 | 2804, 97.5/95.2 | 4357, 98.4/96.1 |
+| Colored text | HEVC | 646, 92.3/89.5 | 1732, 96.3/93.8 | 2119, 96.4/93.9 | 2534, 97.3/95.0 | 4226, 97.8/95.6 |
+| Fractal | H.264 | 24494, 87.3/86.2 | 42691, 94.98/92.5 | 46172, 95.7/93.2 | 50381, 96.6/93.9 | 61890, 98.2/95.1 |
+| Fractal | HEVC | 22319, 87.2/85.3 | 37903, 94.7/92.1 | 40803, 95.5/93.0 | 44011, 96.2/93.6 | 53752, 97.9/94.9 |
+| testsrc2 | H.264 | 9950, 94.7/92.9 | 16910, 97.2/95.6 | - | 19511, 97.7/96.1 | 23247, 98.1/96.4 |
+| testsrc2 | HEVC | 9443, 94.2/92.6 | 16294, 96.9/95.4 | - | 18959, 97.4/96.0 | 22827, 97.9/96.5 |
+
+These clips are generated. The real ones that 4.8 asks for (desktop, browser, game, video) are still to be captured by the owner. A gradient with faint noise was left out: the encoder removes the noise at every value, so it stays near VMAF 85.
+
+**GIF size since 2026-12-26.** Balanced uses similar colors that compress better, a budget of 600 KB/s that raises the tolerance and halves the rate under full-screen motion, and refines the picture once it stands still. 1280x720, 20 fps, 3 s: camera pan 14.48 to 4.48 MB (ffmpeg without dithering 17.74, default dithering 24.64); interface scrolling 2.01 to 1.53 MB (ffmpeg 3.53). High stays without the budget.
+
+**GIF before that change, against ffmpeg's `palettegen`/`paletteuse`** (1280x720, 20 fps, 4 s, no dithering): text 3.84 vs 4.04 MB, fractal 18.67 vs 21.24, testsrc2 4.09 vs 4.10, grain 27.00 vs 50.92 (at a lower PSNR, 46.3 vs 50.7 dB).
+
+**What NVIDIA's encoder accepts through Media Foundation:** constant quality, peak limit, buffer, GOP size, reference count, forced key frames, CABAC. It refuses B-frames, look-ahead, multipass, adaptive mode and content type. The native API would be the way to those; per 4.8 that is the owner's decision.
+
+**Copying text, 2026-12-26**, whole engine process, on rendered interfaces: 1320x800 138 ms and 57 MB at its peak, 2560x1440 307 ms and 151 MB, 1320x7200 1.04 s and 145 MB with every repeated line found once. Names, prices and accents came out right; what fails is the very small (a "+3.1%" at 13 px) and an icon now and then read as a letter.
+
+**Never run:** the Windows.Graphics.Capture fallback, AMD and Intel encoders, HDR, rotated monitors, the microphone.
+
+### Left to check by hand
+
+1. Install in the host; the four shortcuts with the host window closed.
+2. The picker on two monitors, over Explorer, a browser and an Electron app. `FRAMEBOISE_TRACE=1` logs the timings to compare with the budgets.
+3. The editor over the real screen, also with an area across two monitors of different scale: it appears with no blink, Alt + Tab puts it behind the other application, and the focus returns when it closes. Copy, paste in another app.
+4. A video of the real screen with system sound, then with the microphone; a GIF; a 10 minute recording.
+5. A borderless and an exclusive full-screen game: picker, whole-screen mode, fps with and without recording.
+6. Scrolling screenshots: Chrome or Edge, Explorer in details and icons, an Electron app, a page with a fixed header, a page that loads more at the end, a full-screen area with one monitor and with two, with and without SmoothMice.
+7. Copying the text of a browser, a PDF, a video and a game, from the editor and with T in the picker.
+8. Sleep, monitor unplugged, UAC prompt and full disk during a recording.
