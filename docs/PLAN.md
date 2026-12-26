@@ -90,6 +90,7 @@ These are single short runs, enough to choose a design, not benchmarks. The game
 | Ctrl + C in the editor | Copies and keeps the editor open. A setting closes it after copying (off by default). |
 | Audio | Not in the request, but expected in game video: system sound on, microphone off, both switchable. GIF has none. |
 | File size (R18) | Quality is fixed at "no visible difference" and size is what gets minimized, never the reverse. Targets and techniques in 4.8. |
+| Video format | Always `.mp4`, whatever the codec or setting (owner's requirement). |
 | Video codec | H.264 by default, because it plays and uploads everywhere. A **Smaller files (HEVC)** setting appears when the GPU supports it, with a note that some browsers and apps do not play it. |
 | Undo and redo | Added: an editor with stacked elements needs it. |
 | Not in scope | Cloud upload, OCR, scrolling capture, webcam, instant replay buffer, rotation of elements, AV1 output. |
