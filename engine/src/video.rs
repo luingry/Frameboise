@@ -6,6 +6,7 @@ use crate::clock::SECOND;
 use crate::control::Control;
 use crate::convert::Converter;
 use crate::encode::{self, Candidate, Config, Encoder, Event, Shared};
+use crate::governor::Governor;
 use crate::gpu::Gpu;
 use crate::ipc::{self, EngineError, OsContext, Result};
 use crate::mp4::{self, AudioFormat, Muxer, Summary, VideoFormat};
@@ -58,11 +59,13 @@ pub struct Options {
 /// The constant-quality value of each setting, 0 to 100. 55 is the lowest that reached a
 /// mean VMAF of 95 and a 1st percentile of 90 on the clips that look like real use, with
 /// NVIDIA's encoder and both codecs. Only a full-screen fractal falls a little short of
-/// it, and holding everything to that one cost a third more. 70 satisfies that one too.
+/// it, and holding everything to that one cost a third more. High is for looking closely:
+/// at 70 VMAF was already satisfied, but thin colored text had lost 5 dB and showed faint
+/// noise around it. 90 is where more bits stop being visible at 300% zoom.
 fn level(quality: Quality) -> u32 {
     match quality {
         Quality::Balanced => 55,
-        Quality::High => 70,
+        Quality::High => 90,
     }
 }
 
@@ -81,13 +84,14 @@ impl VideoSink {
     pub fn new(gpu: &Gpu, options: &Options, file: File, control: &Arc<Control>, audio: Option<AudioTrack>) -> Result<VideoSink> {
         let manager = encode::device_manager(gpu)?;
         let (sender, receiver) = channel();
-        let (encoder, fps) = open_encoder(gpu, &manager, options, &sender)?;
+        let (encoder, fps, governor) = open_encoder(gpu, &manager, options, &sender)?;
         let allocator = allocator(&manager, options.width, options.height)?;
         let converter = Converter::new(gpu, options.width, options.height, fps)?;
 
         let (name, hardware) = (encoder.name.clone(), encoder.hardware);
         let mut worker = Worker {
             encoder: Shared(encoder),
+            governor,
             size: (options.width as u32, options.height as u32),
             control: control.clone(),
             waiting: VecDeque::new(),
@@ -166,7 +170,7 @@ impl VideoSink {
 
 /// Opens the best encoder that works: the asked codec on the GPU, H.264 on the GPU,
 /// H.264 in software. Says so whenever it is not the first choice.
-fn open_encoder(gpu: &Gpu, manager: &IMFDXGIDeviceManager, o: &Options, sender: &Sender<Message>) -> Result<(Encoder, u32)> {
+fn open_encoder(gpu: &Gpu, manager: &IMFDXGIDeviceManager, o: &Options, sender: &Sender<Message>) -> Result<(Encoder, u32, Governor)> {
     let mut choices: Vec<Candidate> = Vec::new();
     if !o.software {
         choices.extend(encode::candidates(o.codec, true, Some(gpu.luid)));
@@ -201,7 +205,7 @@ fn open_encoder(gpu: &Gpu, manager: &IMFDXGIDeviceManager, o: &Options, sender: 
                 } else if c.codec != o.codec {
                     ipc::warn("hevc_unavailable", &format!("HEVC is not available ({reason}); recording H.264"));
                 }
-                return Ok((encoder, fps));
+                return Ok((encoder, fps, Governor::new(config.level, level(Quality::Balanced), peak)));
             }
             Err(e) => reason = format!("{}: {}", c.name, e.message),
         }
@@ -239,6 +243,7 @@ fn allocator(manager: &IMFDXGIDeviceManager, w: i32, h: i32) -> Result<IMFVideoS
 
 struct Worker {
     encoder: Shared<Encoder>,
+    governor: Governor,
     size: (u32, u32),
     control: Arc<Control>,
     waiting: VecDeque<(Shared<IMFSample>, i64)>,
@@ -363,6 +368,9 @@ impl Worker {
         let Some(packet) = self.encoder.0.output()? else { return Ok(false) };
         let dts = self.order.pop_front().unwrap_or(packet.pts);
         let pts = self.display_time(packet.pts);
+        if let Some(level) = self.governor.frame(packet.data.len(), pts) {
+            self.encoder.0.set_level(level);
+        }
         if self.muxer.is_none() {
             self.sets.collect(codec, &packet.data);
             if !self.sets.complete(codec) {

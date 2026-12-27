@@ -1,5 +1,12 @@
 # Errors and solutions
 
+## 2026-12-26: high quality video is soft in fine details, with faint noise around text
+
+- **Symptom:** thin colored text and lines lost sharpness in High, although the calibration said VMAF 97.
+- **Cause:** High was the constant-quality value 70, which is QP 25. VMAF was tuned on natural video and hardly drops for this; PSNR of the same clip was 5 dB below what the encoder can do.
+- **Fix:** High is 90 (QP 19). Since NVIDIA's encoder ignores `MaxBitRate` at constant quality (408 Mbps in a grainy scene), `governor.rs` holds the peak by changing `AVEncCommonQuality` during the recording, which the encoder does follow.
+- **Prevention:** judge screen content by PSNR per plane and by eye at 300%, not by VMAF alone. The engine never overwrites its output: give each run of a sweep a new name, or the old file is measured again.
+
 ## 2026-12-26: something that should fade in shows whole for one frame first
 
 - **Symptom:** the shadow of a new screenshot was at full strength in the frame before its fade began.

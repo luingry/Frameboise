@@ -136,6 +136,16 @@ namespace Frameboise.Editor
             PlaceControls();
         }
 
+        /// <summary>The same for a capture still where it was taken, which will go to the center of its monitor.</summary>
+        /// <param name="window">The part of the desktop that can show it.</param>
+        public void SetScreens(Rect window, Rect[] screens)
+        {
+            _screens = screens;
+            FindHome();
+            _surface.Canvas.CenterIn(Rect.Intersect(_home, window));
+            PlaceControls(); // where it will be: they wait for it there
+        }
+
         /// <summary>The picture hides one of the monitors, or almost.</summary>
         public bool CoversScreen => _screens.Any(s => Shared(s) >= 0.9 * s.Width * s.Height);
 
@@ -475,7 +485,7 @@ namespace Frameboise.Editor
 
         private double Shared(Rect screen)
         {
-            Rect part = Rect.Intersect(screen, _surface.Canvas.SheetArea);
+            Rect part = Rect.Intersect(screen, _surface.Canvas.RestingArea);
             return part.IsEmpty ? 0 : part.Width * part.Height;
         }
 
@@ -515,7 +525,7 @@ namespace Frameboise.Editor
             // Under the pointer they stay where they are, even if what they change enlarges the image.
             if (settled || !_beside.HasValue || !Controls.IsMouseOver)
             {
-                _beside = _surface.Canvas.SheetArea;
+                _beside = _surface.Canvas.RestingArea;
                 FindHome();
             }
             double margin = Theme.Number("Editor.ControlsMargin");
@@ -547,7 +557,7 @@ namespace Frameboise.Editor
         /// <summary>Where the user's place for the controls went with the capture. Zooming does not take it along.</summary>
         private Point Follow()
         {
-            Point origin = _surface.Canvas.FromImage(default(Point));
+            Point origin = _surface.Canvas.FromImage(default(Point)) + _surface.Canvas.Remaining;
             if (_originZoom == _surface.Canvas.Zoom)
             {
                 _wanted += origin - _origin;
@@ -651,7 +661,7 @@ namespace Frameboise.Editor
         {
             at = ControlsPlacement.Keep(at, Controls.RenderSize, _home, Theme.Number("Editor.ControlsMargin"));
             _wanted = at;
-            _origin = _surface.Canvas.FromImage(default(Point));
+            _origin = _surface.Canvas.FromImage(default(Point)) + _surface.Canvas.Remaining;
             _originZoom = _surface.Canvas.Zoom;
             if (at != _controlsAt)
             {

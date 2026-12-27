@@ -139,7 +139,8 @@ pub struct Config {
     pub fps: u32,
     /// Constant-quality value, in the scale of `Level`.
     pub level: u32,
-    /// Peak limit in bits per second.
+    /// Peak limit in bits per second. NVIDIA's encoder accepts it and then ignores it at
+    /// constant quality; `governor` is what really holds it.
     pub peak: u32,
 }
 
@@ -282,6 +283,10 @@ impl Encoder {
         }
     }
 
+    /// Changes the constant-quality value of the frames still to come.
+    pub fn set_level(&self, level: u32) -> bool {
+        self.set(&CODECAPI_AVEncCommonQuality, level)
+    }
 
     pub fn force_key_frame(&self) {
         self.set(&CODECAPI_AVEncVideoForceKeyFrame, 1u32);

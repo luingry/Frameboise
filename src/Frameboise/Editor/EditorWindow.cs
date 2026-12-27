@@ -58,7 +58,7 @@ namespace Frameboise.Editor
     }
 
     /// <summary>
-    /// The editor over the screen: the captured area cut out and pinned where it was taken, with the controls floating
+    /// The editor over the screen: the captured area cut out, sliding from where it was taken to the center, with the controls floating
     /// next to it and the live desktop around. Also copy, save and the question before losing edits.
     /// </summary>
     internal sealed class EditorWindow : ScreenWindow
@@ -138,15 +138,21 @@ namespace Frameboise.Editor
 
         protected override void OnScale(double scale)
         {
-            _view.SetScreens(_shot.Monitors.Select(m => Scaled(m.Bounds.Offset(-_shot.Window.Left, -_shot.Window.Top), scale)).ToArray());
+            Rect[] screens = _shot.Monitors.Select(m => Scaled(m.Bounds.Offset(-_shot.Window.Left, -_shot.Window.Top), scale)).ToArray();
             if (_shot.IsTall)
             {
+                _view.SetScreens(screens);
                 PixelRect screen = _shot.Monitors[0].Work.Offset(-_shot.Window.Left, -_shot.Window.Top);
                 _view.Surface.Canvas.ShowWhole(Scaled(screen, scale), new Point((_shot.Area.Left - _shot.Window.Left) / scale, (_shot.Area.Top - _shot.Window.Top) / scale));
             }
             else if (!_arrived)
             {
                 _view.Surface.Canvas.Hold(inPlace: true); // the scale was not known before
+                _view.SetScreens(Scaled(new PixelRect(0, 0, _shot.Window.Width, _shot.Window.Height), scale), screens);
+            }
+            else
+            {
+                _view.SetScreens(screens);
             }
         }
 

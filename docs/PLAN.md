@@ -60,6 +60,8 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R31. (2026-12-26) A rectangle has a corner radius.
 - R32. (2026-12-26) A step's tip begins as wide as its circle.
 - R33. (2026-12-26) A right click with the editor open closes it and discards the capture, without asking.
+- R34. (2026-12-26) A new capture slides from where it was taken to the center of its screen, in about 400 ms.
+- R35. (2026-12-26) High quality video keeps thin details sharp, with no visible noise.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -208,7 +210,7 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 ### 4.3 Editor (R5 to R14)
 
-**Window.** Borderless and transparent, over every monitor the area touches, showing only the cut-out area, in the same place and at 100%. The picker stays up until the editor's first frame is painted, so nothing blinks. That frame is what the picker showed; then, in 300 ms (`Motion.Lift`), the frozen screen around the area fades out while the shadow and the handles fade in. The area's own pixels do not fade: they are already in view, and it would blink. A scrolling screenshot opens somewhere else, so all of it fades in. The base image is all of those monitors and the area is its crop, so it can be moved or enlarged later. It stays on top of other applications, except when it covers at least 90% of a monitor, a question is open or a full-screen game is in front; then it goes right behind, with the edits kept. One editor at a time: a new capture closes it, or asks when there are edits.
+**Window.** Borderless and transparent, over every monitor the area touches, showing only the cut-out area, at 100% and at first in the same place. The picker stays up until the editor's first frame is painted, so nothing blinks. That frame is what the picker showed; then, in 300 ms (`Motion.Lift`), the frozen screen around the area fades out while the shadow and the handles fade in. The area's own pixels do not fade: they are already in view, and it would blink. A scrolling screenshot opens somewhere else, so all of it fades in. The base image is all of those monitors and the area is its crop, so it can be moved or enlarged later. Meanwhile the picture slides from where it was taken to the center of the monitor that holds most of it, in 400 ms (R34, `Motion.Center`, `EditorCanvas.CenterIn`). The controls appear at once at the destination. In a direction in which the area is larger than the monitor it does not move, and a press, a zoom or a pan on the way stops it where it is. It stays on top of other applications, except when it covers at least 90% of a monitor, a question is open or a full-screen game is in front; then it goes right behind, with the edits kept. One editor at a time: a new capture closes it, or asks when there are edits.
 
 **Discarding (R33).** A right click anywhere in the editor, its controls and the open question included, closes it with no question and nothing copied. It acts on release, and only if the button was also pressed there: closing on the press would send the release to the application below, which would open its menu. During a drag with another button it is ignored.
 
@@ -488,7 +490,7 @@ A quick web search found no app named Frameboise. Trademarks and domains were no
 | Dropped frames | Usually 0, with bursts of up to a third of a 6 s run while the game kept the GPU at about 90%. 20 runs with other GPU priorities and a larger pool lost 2 frames in all and showed no difference, so the engine keeps yielding to the game |
 | Real capture | One 3 s recording of the secondary monitor with system sound and one still: correct format, size and duration. Neither was looked at |
 
-**Quality values (4.8).** Balanced is 55 and High is 70, for both codecs (65 and 80 until 2026-12-26). 55 meets the floor on clips closer to real use: interface scrolling 736 kbps, 97.7/94.5; camera pan 857, 99.1/91.5; pan with rotation and grain 2590, 99.4/91.8 (3924 at 65), or 1436 with HEVC. The table below is the first sweep; its fractal alone falls slightly short at 55. kbps, then VMAF mean / 1st percentile, 1920x1080 at 60 fps:
+**Quality values (4.8).** Balanced is 55 and High is 90, for both codecs (65 and 80 at first, then 55 and 70; High again in 0.4.0, see below). 55 meets the floor on clips closer to real use: interface scrolling 736 kbps, 97.7/94.5; camera pan 857, 99.1/91.5; pan with rotation and grain 2590, 99.4/91.8 (3924 at 65), or 1436 with HEVC. The table below is the first sweep; its fractal alone falls slightly short at 55. kbps, then VMAF mean / 1st percentile, 1920x1080 at 60 fps:
 
 | Clip | Codec | 40 | 60 | 65 | 70 | 80 |
 |---|---|---|---|---|---|---|
@@ -502,6 +504,20 @@ A quick web search found no app named Frameboise. Trademarks and domains were no
 | testsrc2 | HEVC | 9443, 94.2/92.6 | 16294, 96.9/95.4 | - | 18959, 97.4/96.0 | 22827, 97.9/96.5 |
 
 These clips are generated. The real ones that 4.8 asks for (desktop, browser, game, video) are still to be captured by the owner. A gradient with faint noise was left out: the encoder removes the noise at every value, so it stays near VMAF 85.
+
+**High quality since 0.4.0 (R35).** 70 met every VMAF floor and still looked soft: VMAF hardly notices thin colored text. In QP, 55 is 29, 70 is 25, 90 is 19 and 100 is 16. A rendered page with small text in many colors, photos and scrolling, 2560x1080 at 60 fps, H.264 on NVIDIA's encoder; PSNR in dB for luma and one chroma plane:
+
+| Value | kbps | VMAF mean / 1st percentile | PSNR Y / U |
+|---|---|---|---|
+| 55 (Balanced) | 2156 | 95.9 / 91.9 | 38.6 / 37.6 |
+| 70 (High before) | 2894 | 97.3 / 94.6 | 42.1 / 40.6 |
+| 80 | 3485 | 97.8 / 95.5 | 44.6 / 43.0 |
+| 90 (High) | 4246 | 98.2 / 96.3 | 47.0 / 45.6 |
+| 100 | 5009 | 98.4 / 96.8 | 49.1 / 48.0 |
+
+HEVC at 90: 4307 kbps, 48.9 / 46.2 dB. Microsoft's software encoder: QP 24 at 70 and 19 at 90. A slow pan with light grain goes from 2.3 to 15.8 Mbps. What remains is 4:2:0 color, which halves the color resolution: thin saturated text on a dark background loses some color at any value, and 4:4:4 does not play in most players and browsers.
+
+**The peak limit** is accepted by NVIDIA's encoder and ignored at constant quality: a full-screen scene with heavy grain reached 408 Mbps at 95, for a limit of 83. Its peak-constrained mode holds the limit but starts blurred (QP 22 to 30) and undershoots to 31 Mbps. So `engine/src/governor.rs` watches the rate every 250 ms and lowers the value, never below Balanced, while it is over the limit. The same scene settles at about 81 Mbps in HEVC and between 50 and 90 in H.264. The other clips never reach it.
 
 **GIF size since 2026-12-26.** Balanced uses similar colors that compress better, a budget of 600 KB/s that raises the tolerance and halves the rate under full-screen motion, and refines the picture once it stands still. 1280x720, 20 fps, 3 s: camera pan 14.48 to 4.48 MB (ffmpeg without dithering 17.74, default dithering 24.64); interface scrolling 2.01 to 1.53 MB (ffmpeg 3.53). High stays without the budget.
 

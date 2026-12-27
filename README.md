@@ -58,7 +58,7 @@ Frameboise does all of it from four shortcuts.
 
 | Shortcut | What it does |
 |---|---|
-| **Ctrl + PrtSc** | Screenshot, ready to annotate in place |
+| **Ctrl + PrtSc** | Screenshot, ready to annotate in the center of the screen |
 | **Ctrl + Alt + PrtSc** | Scrolling screenshot. Press again to finish early |
 | **Shift + PrtSc** | Records video (MP4). Press again to stop |
 | **Ctrl + Shift + PrtSc** | Records a GIF. Press again to stop |

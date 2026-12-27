@@ -81,6 +81,8 @@
     <!-- ═══ Motion ═══ -->
     <!-- A new screenshot coming off the screen. -->
     <Duration x:Key="Motion.Lift">0:0:0.3</Duration>
+    <!-- And sliding from there to the center of its monitor. -->
+    <Duration x:Key="Motion.Center">0:0:0.4</Duration>
     <!-- The value next to the pointer after a wheel notch: stays, then fades. One animation, no timer. -->
     <Duration x:Key="Motion.Hud">0:0:0.9</Duration>
     <Duration x:Key="Motion.Toast">0:0:2.2</Duration>

@@ -11,6 +11,7 @@ mod convert;
 mod encode;
 mod gif;
 mod gif_sink;
+mod governor;
 mod gpu;
 mod ipc;
 mod mp4;

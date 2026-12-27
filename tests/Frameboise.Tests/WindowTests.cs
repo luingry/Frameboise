@@ -96,7 +96,7 @@ namespace Frameboise.Tests
                 {
                     TerminateProcess(child.hProcess, 1);
                 }
-                string text = File.Exists(report) ? File.ReadAllText(report) : string.Empty;
+                string text = ReadShared(report);
                 Console.Write(string.Concat(text.Split('\n').Where(l => l.Trim().Length > 0).Select(l => "        " + l.TrimEnd() + Environment.NewLine)));
                 Check(ended, "did not end in a minute");
                 Check(text.Contains(" 0 failed"), "see the lines above");
@@ -107,6 +107,19 @@ namespace Frameboise.Tests
                 CloseHandle(child.hProcess);
                 CloseDesktop(desktop);
                 CloseWindowStation(station);
+            }
+        }
+
+        /// <summary>Also while a process that was just ended still holds the file: what it got to is what matters then.</summary>
+        private static string ReadShared(string path)
+        {
+            if (!File.Exists(path))
+            {
+                return string.Empty;
+            }
+            using (var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+            {
+                return reader.ReadToEnd();
             }
         }
 
@@ -351,6 +364,7 @@ namespace Frameboise.Tests
             bool painted = false;
             editor.Open(() => painted = true);
             WaitFor(() => painted, "painted");
+            WaitFor(() => ((EditorView)editor.Content).Surface.Canvas.Remaining.Length == 0, "in the center");
             return editor;
         }
 
@@ -359,10 +373,12 @@ namespace Frameboise.Tests
             using (var owner = new HotkeyWindow())
             {
                 bool animated = SystemParameters.ClientAreaAnimation;
-                var area = new PixelRect(110, 90, 120, 60);
+                var area = new PixelRect(110, 90, 120, 40);
                 var editor = new EditorWindow(new Shot(Picture(), Place, area, MonitorInfo.All(), DateTime.Now), new SettingsStore(null), owner.Handle, null);
                 EditorCanvas canvas = ((EditorView)editor.Content).Surface.Canvas;
                 double lift = -1, inside = -1;
+                var view = (EditorView)editor.Content;
+                Rect start = Rect.Empty, waiting = Rect.Empty;
                 byte[] below = null;
                 // The canvas at a point of the desktop, and how opaque it is there.
                 byte[] Pixel(int x, int y)
@@ -379,8 +395,10 @@ namespace Frameboise.Tests
                 editor.Open(() =>
                 {
                     lift = canvas.Lift;
+                    start = canvas.SheetArea;
+                    waiting = view.ControlsBounds;
                     below = Pixel(150, area.Bottom + 3);
-                    inside = At(150, 110);
+                    inside = At(150, 115);
                 });
                 WaitFor(() => lift >= 0, "painted");
                 if (animated)
@@ -393,11 +411,47 @@ namespace Frameboise.Tests
                     Check(below[3] == 255 && Math.Abs(below[1] - expected) < 4, $"the picker's screen still is, with nothing over it: {below[1]}, expected {expected:0}");
                 }
                 Equal(1.0, inside, "the picture never blinks");
+                double dpi = canvas.Dpi;
+                Point MiddleOf(Rect r) => new Point((r.Left + r.Width / 2) * dpi, (r.Top + r.Height / 2) * dpi);
+                bool Near(Point a, Point b) => (a - b).Length < 1.5;
+                if (animated)
+                {
+                    Check(Near(MiddleOf(start), new Point(area.Left - Place.Left + area.Width / 2, area.Top - Place.Top + area.Height / 2)), $"begins where it was taken: {start}");
+                    bool between = false;
+                    WaitFor(() =>
+                    {
+                        between |= canvas.SheetArea.Left > start.Left && canvas.Remaining.X > 0;
+                        return canvas.Remaining.Length == 0;
+                    }, "in the center");
+                    Check(between, "it slides there, it does not jump");
+                }
+                WaitFor(() => canvas.Remaining.Length == 0, "in the center");
+                Check(Near(MiddleOf(canvas.SheetArea), new Point(Place.Width / 2, Place.Height / 2)), $"the center of what shows it: {canvas.SheetArea}");
+                Equal(waiting, view.ControlsBounds, "the controls were already waiting there");
+                area = area.Offset((int)Math.Round((canvas.SheetArea.Left - start.Left) * dpi), (int)Math.Round((canvas.SheetArea.Top - start.Top) * dpi));
                 WaitFor(() => canvas.Lift == 1 && At(150, area.Bottom + 3) < 1, "arrived, and the frozen screen gone");
                 double near = At(150, area.Bottom + 3), far = At(150, area.Bottom + 30), beyond = At(150, area.Bottom + 75);
                 Check(near > 0.3 && far > 0 && far < near && beyond == 0, $"a shadow that fades away from the picture: {near:0.00}, {far:0.00}, {beyond:0.00}");
-                Equal(1.0, At(150, 110), "the picture is whole");
+                Equal(1.0, At(150, 115), "the picture is whole");
                 editor.CloseNow();
+
+                // Taken over on the way: it stays where it got to, and 100% is that place.
+                if (animated)
+                {
+                    editor = new EditorWindow(new Shot(Picture(), Place, new PixelRect(45, 35, 60, 40), MonitorInfo.All(), DateTime.Now), new SettingsStore(null), owner.Handle, null);
+                    canvas = ((EditorView)editor.Content).Surface.Canvas;
+                    editor.Open(() => { });
+                    WaitFor(() => canvas.SheetArea.Left * dpi > 40 && canvas.Remaining.X > 0, "on the way");
+                    canvas.BeginMove(new Point(50, 50));
+                    Rect caught = canvas.SheetArea;
+                    canvas.EndMove();
+                    Pump(500);
+                    Equal(caught, canvas.SheetArea, "caught on the way");
+                    canvas.ZoomBy(1);
+                    canvas.GoHome();
+                    Equal(caught, canvas.SheetArea, "and 100% is there");
+                    editor.CloseNow();
+                }
 
                 // What was scrolled is not where it was taken: all of it fades in.
                 double opacity = -1;
@@ -476,7 +530,7 @@ namespace Frameboise.Tests
                 EditorWindow editor = OpenEditor(settings, owner);
                 NativeMethods.GetWindowRect(editor.Handle, out NativeMethods.RECT rect);
                 Equal(Place, PixelRect.FromEdges(rect.Left, rect.Top, rect.Right, rect.Bottom), "exactly over what it shows");
-                Equal(new Point(0, 0), ((EditorView)editor.Content).Surface.Canvas.FromImage(new Point(0, 0)), "at 100%, nothing moved");
+                Equal(1.0, ((EditorView)editor.Content).Surface.Canvas.Zoom, "at 100%");
                 Check(!Directory.Exists(folder), "nothing is saved before Save");
                 string saved = null;
                 editor.SavedAndClosed += path => saved = path;

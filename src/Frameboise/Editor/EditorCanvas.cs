@@ -24,6 +24,11 @@ namespace Frameboise.Editor
         public const double MinZoom = 0.1;
         public const double MaxZoom = 16;
         private const double HitTolerance = EditorController.HitTolerance;
+
+        /// <summary>How much of the way to the center is done, from 0 to 1.</summary>
+        private static readonly DependencyProperty TravelProperty = DependencyProperty.Register("Travel", typeof(double), typeof(EditorCanvas),
+            new PropertyMetadata(0.0, (d, e) => ((EditorCanvas)d).OnTravel((double)e.NewValue)));
+
         internal const double ClickThreshold = 3;
 
         private readonly EditorController _controller;
@@ -62,6 +67,9 @@ namespace Frameboise.Editor
         private double _minZoom = MinZoom;
         private Vector _offset;          // DIPs from the canvas corner to image pixel (0, 0); zero where it was captured
         private Vector _place;           // the same at 100%, where the user left it
+        private Vector? _target;         // the offset it is to slide to by itself, or is sliding to
+        private Vector _from;
+        private bool _traveling;
         private bool _moving;
         private bool _moved;
         private Point _moveFrom;
@@ -115,6 +123,12 @@ namespace Frameboise.Editor
         /// <summary>Everything the finished image will show, on the canvas.</summary>
         public Rect SheetArea => ToCanvas(_sheet.ToRect());
 
+        /// <summary>How far the picture still has to go by itself.</summary>
+        public Vector Remaining => _target.HasValue ? _target.Value - _offset : default;
+
+        /// <summary><see cref="SheetArea"/>, once it gets there.</summary>
+        public Rect RestingArea => Rect.Offset(SheetArea, Remaining);
+
         /// <summary>Size of the finished image, in pixels.</summary>
         public PixelRect Sheet => _sheet;
 
@@ -143,9 +157,10 @@ namespace Frameboise.Editor
 
         public Point FromImage(Point p) => new Point(p.X * Scale + _offset.X, p.Y * Scale + _offset.Y);
 
-        /// <summary>100%, where it was captured or last moved to.</summary>
+        /// <summary>100%, in the center of the monitor or where it was last moved to.</summary>
         public void GoHome()
         {
+            EndTravel();
             _zoom = 1;
             _offset = _place;
             Place();
@@ -170,6 +185,18 @@ namespace Frameboise.Editor
             Place();
         }
 
+        /// <summary>
+        /// Where <see cref="Arrive"/> takes the picture: the center of the screen. In a direction in which it is larger than
+        /// the screen it stays where it was taken: centering would hide a part that is in view.
+        /// </summary>
+        public void CenterIn(Rect screen)
+        {
+            Rect area = SheetArea;
+            _target = Snap(_offset + new Vector(
+                area.Width > screen.Width ? 0 : screen.Left + (screen.Width - area.Width) / 2 - area.Left,
+                area.Height > screen.Height ? 0 : screen.Top + (screen.Height - area.Height) / 2 - area.Top));
+        }
+
         /// <summary>How the first frame looks, before <see cref="Arrive"/>.</summary>
         /// <param name="inPlace">
         /// The picture is where it was taken: begins as the picker left it, with the frozen, dimmed screen around the area.
@@ -192,7 +219,8 @@ namespace Frameboise.Editor
 
         /// <summary>
         /// The picture comes off the screen. In place, its own pixels are already in view and fading them would blink: the
-        /// frozen screen around them fades out, and the shadow and the handles fade in.
+        /// frozen screen around them fades out, and the shadow and the handles fade in. Meanwhile it slides to where
+        /// <see cref="CenterIn"/> said.
         /// </summary>
         public void Arrive()
         {
@@ -212,6 +240,63 @@ namespace Frameboise.Editor
                 dc.PushOpacity(1, leave);
                 DrawScreen(dc);
                 dc.Pop();
+            }
+            Travel();
+        }
+
+        private void Travel()
+        {
+            if (!_target.HasValue)
+            {
+                return;
+            }
+            _from = _offset;
+            _place = _target.Value;
+            Duration duration = Theme.Duration("Motion.Center");
+            if (_from == _place || duration.TimeSpan == TimeSpan.Zero)
+            {
+                _target = null;
+                GoHome();
+                return;
+            }
+            _traveling = true;
+            var slide = new DoubleAnimation(0, 1, duration) { EasingFunction = Theme.Ease("Ease.InOut") };
+            slide.Completed += (s, e) =>
+            {
+                if (_traveling)
+                {
+                    GoHome();
+                }
+            };
+            BeginAnimation(TravelProperty, slide);
+        }
+
+        private void OnTravel(double done)
+        {
+            if (_traveling)
+            {
+                _offset = _from + (_place - _from) * done;
+                Place();
+            }
+        }
+
+        /// <summary>The user took over: it stays where it got to.</summary>
+        private void StopTravel()
+        {
+            if (_traveling)
+            {
+                _place = _offset;
+                EndTravel();
+            }
+        }
+
+        private void EndTravel()
+        {
+            if (_traveling)
+            {
+                _traveling = false;
+                _target = null;
+                BeginAnimation(TravelProperty, null);
             }
         }
 
@@ -234,6 +319,7 @@ namespace Frameboise.Editor
 
         public void BeginMove(Point at)
         {
+            StopTravel();
             _moving = true;
             _moved = false;
             _moveFrom = at;
@@ -275,6 +361,7 @@ namespace Frameboise.Editor
                 GoHome();
                 return;
             }
+            StopTravel();
             Rect area = Area;
             Point fixedPoint = anchor ?? new Point(area.X + area.Width / 2, area.Y + area.Height / 2);
             Point image = ToImage(fixedPoint);
@@ -297,6 +384,7 @@ namespace Frameboise.Editor
         /// <summary>Only what does not fit moves: the rest is all in view already.</summary>
         public void Pan(Vector by)
         {
+            StopTravel();
             PixelRect all = Extent;
             _offset += new Vector(
                 all.Width * Scale > ActualWidth ? by.X : 0,
@@ -573,8 +661,7 @@ namespace Frameboise.Editor
             _offset = new Vector(
                 Bound(_offset.X, all.Left * Scale, all.Width * Scale, ActualWidth),
                 Bound(_offset.Y, all.Top * Scale, all.Height * Scale, ActualHeight));
-            double dpi = Dpi;
-            _offset = new Vector(Math.Round(_offset.X * dpi) / dpi, Math.Round(_offset.Y * dpi) / dpi); // whole pixels: sharp at 100%
+            _offset = Snap(_offset);
             _transform.Matrix = new Matrix(Scale, 0, 0, Scale, _offset.X, _offset.Y);
             if (_zoom >= 1)
             {
@@ -598,6 +685,13 @@ namespace Frameboise.Editor
             ViewChanged?.Invoke();
         }
 
+        /// <summary>On whole pixels: sharp at 100%.</summary>
+        private Vector Snap(Vector offset)
+        {
+            double dpi = Dpi;
+            return new Vector(Math.Round(offset.X * dpi) / dpi, Math.Round(offset.Y * dpi) / dpi);
+        }
+
         /// <summary>Anywhere, as long as enough of it stays in view to be grabbed again.</summary>
         private static double Bound(double offset, double start, double size, double space)
         {
@@ -610,6 +704,7 @@ namespace Frameboise.Editor
         protected override void OnMouseDown(MouseButtonEventArgs e)
         {
             Focus();
+            StopTravel(); // what is under the pointer must not slide away from it
             Point p = e.GetPosition(this);
             if (e.ChangedButton == MouseButton.Middle || (e.ChangedButton == MouseButton.Left && PanMode))
             {

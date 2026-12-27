@@ -159,10 +159,11 @@ namespace Frameboise.DevHost
             using (Host(View(controller, out EditorView arriving), Desk.Width, Desk.Height))
             {
                 arriving.Surface.Canvas.Hold(inPlace: true);
+                arriving.SetScreens(new Rect(Desk), new[] { new Rect(Desk) });
                 Pump(700);
                 Save(arriving, "editor-15-arriving-1", 1);
                 arriving.Surface.Canvas.Arrive();
-                Pump(120);
+                Pump(160);
                 Save(arriving, "editor-15-arriving-2", 1);
                 Pump(500);
                 Save(arriving, "editor-15-arriving-3", 1);
