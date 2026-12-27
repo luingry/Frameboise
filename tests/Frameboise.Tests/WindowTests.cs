@@ -375,6 +375,7 @@ namespace Frameboise.Tests
         {
             Func<bool> windows = Theme.Animates;
             Theme.Animates = () => animated;
+            Theme.Resources["Motion.Center"] = new Duration(TimeSpan.FromSeconds(3)); // over the merged one: a slow machine must not miss the way
             try
             {
                 ArrivingWith(animated);
@@ -382,6 +383,7 @@ namespace Frameboise.Tests
             finally
             {
                 Theme.Animates = windows;
+                Theme.Resources.Remove("Motion.Center");
             }
         }
 

@@ -5,6 +5,7 @@
 - **Symptom:** `comes off the screen with a fade and a shadow` timed out only there, and the window it left open made the next tests fail too.
 - **Cause:** the runner has the animations of Windows off, so the capture is in the center before the first callback. The test took that place for the starting point.
 - **Fix:** the test measures where the picture is, not how far it went.
+- **Again on 2026-12-27, `timed out: on the way`:** the runner stalled longer than the 400 ms of the slide, so the test never saw the picture on its way. Reproduced here with a pause of 600 ms. In that test the slide now takes 3 s (`Theme.Resources["Motion.Center"]`). A test that has to catch an animation halfway must make it longer than any stall.
 - **Prevention:** `Theme.Animates` lets the tests answer for Windows, and that test runs both ways. Anything animated needs both. When many window tests fail together, the first one is the cause.
 
 ## 2026-12-26: high quality video is soft in fine details, with faint noise around text
