@@ -146,3 +146,9 @@
 - **Seen in:** Tamarillo, 2026-10-19. Not yet seen here; the workflow already has the fix.
 - **Cause:** on GitHub's Windows Server runner a test process that used WinRT or Media Foundation can fail fast while tearing down, after `Main` returned 0.
 - **Fix:** `module-release.yml` builds with `-SkipTests` and runs the tests in a step of their own, judged by the `N passed, 0 failed` line. Locally `scripts/build.ps1` still uses the exit code.
+
+## 2026-12-27: window tests fail together, starting with `a letter picks the tool: expected Rectangle, got Select`
+
+- **Symptom:** most of `Windows: editor, picker, clipboard and module` fails, and passes when run again. A key sent as `B` arrives as `Ctrl + B`.
+- **Cause (likely):** Ctrl was held on the real keyboard meanwhile. The tests raise their own key events, but `Keyboard.Modifiers` is the state of the PC, also on the invisible desktop. The tests that follow fail because the first one leaves its window open.
+- **Fix:** run the group again without using the keyboard: `Frameboise.Tests.exe "Windows: editor"`.

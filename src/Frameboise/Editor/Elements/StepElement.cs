@@ -62,6 +62,16 @@ namespace Frameboise.Editor.Elements
 
         public override Element Move(Vector by) => new StepElement(Center + by, Number, Tip + by, Style, Id);
 
+        /// <summary>By the circle, what the tip points at stays; by the tip, all of it moves.</summary>
+        public override Element DragBody(Point from, Vector by, double tolerance) =>
+            Tip.HasValue && IsCircle(from, tolerance) ? new StepElement(Center + by, Number, Tip, Style, Id) : Move(by);
+
+        private bool IsCircle(Point p, double tolerance)
+        {
+            double distance = (p - Center).Length;
+            return distance <= Radius || (distance <= Radius + tolerance && !_shape.FillContains(p));
+        }
+
         public override Element WithStyle(ToolStyle style) => new StepElement(Center, Number, Tip, style, Id);
 
         public StepElement WithNumber(int number) => new StepElement(Center, number, Tip, Style, Id);

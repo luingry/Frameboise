@@ -22,11 +22,11 @@ namespace Frameboise.Views
             _controller = controller;
             Resources.MergedDictionaries.Add(Ui.Theme.Resources);
             InitializeComponent();
-            foreach (CaptureKind kind in CaptureKinds.All)
+            foreach (ShortcutSlot slot in ShortcutSlot.All)
             {
-                var row = new ShortcutRow(controller, kind);
+                var row = new ShortcutRow(controller, slot);
                 _rows.Add(row);
-                Shortcuts.Children.Add(row);
+                (slot.Tool.HasValue ? ToolShortcuts : Shortcuts).Children.Add(row);
             }
 
             Bind(Recognize, (s, on) => s.RecognizeElements = on);
@@ -57,6 +57,8 @@ namespace Frameboise.Views
             Dispatcher.BeginInvoke(new Action(ShowCapabilities), DispatcherPriority.ContextIdle);
         }
 
+        internal IReadOnlyList<ShortcutRow> ShortcutRows => _rows;
+
         private void Load(FrameboiseSettings s)
         {
             _loading = true;
@@ -82,6 +84,7 @@ namespace Frameboise.Views
             Gif25.IsChecked = s.GifRate == 25;
             GifOriginal.IsChecked = s.GifOriginalSize;
             GifDither.IsChecked = s.GifDithering;
+            _rows.ForEach(r => r.Refresh()); // one row may have taken the shortcut of another
             _loading = false;
         }
 

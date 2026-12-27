@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -56,6 +57,7 @@ namespace Frameboise.Tests
             ["Module: a new capture leaves the open ones as they are"] = CaptureAgain,
             ["Module: open captures stay out of a recording"] = RecordAgain,
             ["Editor window: several at once, controls only for the one in use"] = Several,
+            ["Settings: pressing a used shortcut asks before replacing it, also in open editors"] = ReplacingShortcut,
             ["Result card: shows and leaves"] = Card,
             ["Result card: not saved yet, it waits and asks before discarding"] = UnsavedCard,
         };
@@ -527,7 +529,7 @@ namespace Frameboise.Tests
                 canvas.MoveTo(new Point(-5000, 0));
                 canvas.EndMove();
                 Check(canvas.SheetArea.Right > 0, "it cannot be lost");
-                Check(c.StartFraming(canvas.ToImage(canvas.SheetArea.BottomRight), 6), "on a corner");
+                Check(c.StartFraming(canvas.ToImage(canvas.SheetArea.BottomRight), 6, 4), "on a corner");
                 c.PointerMove(canvas.ToImage(canvas.SheetArea.BottomRight) + new Vector(-20, -20), ModifierKeys.None, 3);
                 WaitFor(() => view.Controls.Opacity < 0.01, "gone while it changes size");
                 c.PointerUp();
@@ -801,6 +803,57 @@ namespace Frameboise.Tests
             }
             Pump(300);
             Equal(0, Visible().Count, "stopping closes everything");
+        }
+
+        private static void ReplacingShortcut()
+        {
+            using (var host = new Host("shortcuts"))
+            {
+                CaptureController controller = host.Entry.Controller;
+                var settings = (Views.SettingsView)host.Entry.CreateSettingsView();
+                var window = new Window { Content = settings, Width = 600, Height = 800 };
+                var editor = new EditorWindow(new Shot(Picture(), new PixelRect(0, 0, 320, 200), new PixelRect(0, 0, 320, 200), new MonitorInfo[0], DateTime.Now), controller.Settings, IntPtr.Zero, null);
+                window.Show();
+                Pump(200);
+                try
+                {
+                    Views.ShortcutRow row = settings.ShortcutRows.Single(r => r.Slot.Tool == ToolKind.Pencil), blur = settings.ShortcutRows.Single(r => r.Slot.Tool == ToolKind.Blur);
+                    List<Button> Buttons() => Descendants(row).OfType<Button>().Where(b => b.IsVisible).ToList();
+                    void Click(string text) => Buttons().Single(b => text == null ? !(b.Content is string) : b.Content as string == text).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    void Type(Key key) => Buttons().Single(b => !(b.Content is string)).RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                    string Key(ToolKind tool) => controller.Settings.Current.ShortcutOf(tool).ToString();
+                    string Shown() => string.Join(" | ", Descendants(row).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text));
+
+                    Click(null);
+                    Type(System.Windows.Input.Key.B);
+                    Pump(50);
+                    Check(Shown().Contains(Strings.Format("Shortcut.Used", "Blur")), "the conflict is named: " + Shown());
+                    Check(Key(ToolKind.Pencil) == "P" && Key(ToolKind.Blur) == "B", "nothing changes before the answer");
+                    Click("Cancel");
+                    Pump(50);
+                    Check(Key(ToolKind.Pencil) == "P" && Buttons().Count == 1, "canceled");
+
+                    Click(null);
+                    Type(System.Windows.Input.Key.B);
+                    Pump(50);
+                    Click("Replace");
+                    Pump(50);
+                    Check(Key(ToolKind.Pencil) == "B" && Key(ToolKind.Blur) == string.Empty, "replaced");
+                    Check(Descendants(blur).OfType<TextBlock>().Any(t => t.IsVisible && t.Text == "Off"), "the other row shows it is off");
+                    var view = (EditorView)editor.Content;
+                    Check(view.HandleKey(System.Windows.Input.Key.B, ModifierKeys.None, (char)0) && view.Controller.Tool == ToolKind.Pencil, "an editor already open follows");
+
+                    Click(null);
+                    Type(System.Windows.Input.Key.Q);
+                    Pump(50);
+                    Check(Key(ToolKind.Pencil) == "Q", "a free key needs no answer");
+                }
+                finally
+                {
+                    editor.CloseNow();
+                    window.Close();
+                }
+            }
         }
 
         private static void Scrolls()

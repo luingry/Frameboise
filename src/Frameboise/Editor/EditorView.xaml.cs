@@ -256,7 +256,8 @@ namespace Frameboise.Editor
                 }
                 return false;
             }
-            if (ctrl && key == Key.S)
+            bool isTool = _controller.ToolOf(key, modifiers).HasValue; // it may have the keys of a command
+            if (ctrl && key == Key.S && !isTool)
             {
                 SaveRequested?.Invoke((modifiers & ModifierKeys.Shift) != 0);
                 return true;
@@ -276,6 +277,10 @@ namespace Frameboise.Editor
             {
                 CloseColors();
                 return true;
+            }
+            if (isTool)
+            {
+                return _controller.KeyDown(key, modifiers);
             }
             if (ctrl)
             {
@@ -333,12 +338,13 @@ namespace Frameboise.Editor
             foreach (ToolKind tool in Enum.GetValues(typeof(ToolKind)))
             {
                 ToolKind kind = tool;
-                _toolButtons[kind] = Segment(Tools, "FbTools", "Icon." + kind, Strings.Get("Tool." + kind) + "  " + KeyOf(kind), () =>
+                _toolButtons[kind] = Segment(Tools, "FbTools", "Icon." + kind, Strings.Get("Tool." + kind), () =>
                 {
                     _surface.CommitText();
                     _controller.SetTool(kind);
                 });
             }
+            SetToolKeys(_controller.ToolKeys);
             foreach (LineStyle line in Enum.GetValues(typeof(LineStyle)))
             {
                 LineStyle style = line;
@@ -408,16 +414,18 @@ namespace Frameboise.Editor
             CloseKeep.Click += (s, e) => HideQuestion();
         }
 
-        private static string KeyOf(ToolKind kind)
+        /// <summary>The shortcut of each tool, also in its tooltip.</summary>
+        public void SetToolKeys(IReadOnlyList<Shortcut> keys)
         {
-            for (Key key = Key.A; key <= Key.Z; key++)
+            _controller.ToolKeys = keys;
+            foreach (KeyValuePair<ToolKind, RadioButton> button in _toolButtons)
             {
-                if (EditorController.ToolOf(key) == kind)
-                {
-                    return "(" + key + ")";
-                }
+                Shortcut key = keys[(int)button.Key];
+                string name = "Tool." + button.Key;
+                string tip = Strings.Get(Strings.Has(name + ".Tip") ? name + ".Tip" : name) + (key.IsEmpty ? string.Empty : "  (" + key + ")");
+                button.Value.ToolTip = tip;
+                System.Windows.Automation.AutomationProperties.SetName(button.Value, tip);
             }
-            return string.Empty;
         }
 
         private RadioButton Segment(Panel panel, string group, string icon, string tip, Action chosen)

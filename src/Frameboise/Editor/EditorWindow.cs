@@ -102,6 +102,8 @@ namespace Frameboise.Editor
             _view.CloseAnswered += OnCloseAnswered;
             _view.CloseRequested += Close;
             _view.SetSaveTip(settings.Current.AutoSave ? Strings.Format("Edit.Save.Tip.Auto", settings.Current.EffectiveSaveFolder) : Strings.Get("Edit.Save.Tip"));
+            OnSettingsChanged(settings.Current);
+            settings.Changed += OnSettingsChanged;
             HwndSource.FromHwnd(Handle).AddHook(OnMessage);
         }
 
@@ -291,6 +293,9 @@ namespace Frameboise.Editor
             }
         }
 
+        /// <summary>The settings can be open next to a capture.</summary>
+        private void OnSettingsChanged(FrameboiseSettings settings) => _view.SetToolKeys(settings.ToolShortcuts);
+
         protected override void OnClosing(CancelEventArgs e)
         {
             _view.Surface.CommitText();
@@ -309,6 +314,7 @@ namespace Frameboise.Editor
         protected override void OnClosed(EventArgs e)
         {
             base.OnClosed(e);
+            _settings.Changed -= OnSettingsChanged;
             _settings.Update(s =>
             {
                 // Only what was changed here: another capture may have changed the rest meanwhile.

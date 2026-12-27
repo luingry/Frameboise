@@ -45,6 +45,9 @@ namespace Frameboise.Core
 
         [DataMember] public Shortcut Gif { get; set; }
 
+        /// <summary>One per <see cref="ToolKind"/>, by its number. They only work in the editor. Replace, never mutate.</summary>
+        [DataMember] public Shortcut[] ToolShortcuts { get; set; }
+
         /// <summary>Ask UI Automation for the elements under the pointer.</summary>
         [DataMember] public bool RecognizeElements { get; set; }
 
@@ -132,6 +135,11 @@ namespace Frameboise.Core
             }
         }
 
+        public Shortcut ShortcutOf(ToolKind tool) => ToolShortcuts[(int)tool];
+
+        public void SetShortcut(ToolKind tool, Shortcut shortcut) =>
+            ToolShortcuts = ToolShortcuts.Select((s, i) => i == (int)tool ? shortcut : s).ToArray();
+
         [OnDeserializing]
         private void OnDeserializing(StreamingContext context) => ApplyDefaults();
 
@@ -144,6 +152,7 @@ namespace Frameboise.Core
             Scroll = Shortcut.DefaultScroll;
             Video = Shortcut.DefaultVideo;
             Gif = Shortcut.DefaultGif;
+            ToolShortcuts = DefaultToolShortcuts();
             RecognizeElements = true;
             CloseAfterCopy = true;
             AutoSave = true;
@@ -160,12 +169,16 @@ namespace Frameboise.Core
         private static ToolStyle[] DefaultTools() =>
             Enum.GetValues(typeof(ToolKind)).Cast<ToolKind>().OrderBy(t => (int)t).Select(ToolStyle.DefaultFor).ToArray();
 
+        internal static Shortcut[] DefaultToolShortcuts() =>
+            Enum.GetValues(typeof(ToolKind)).Cast<ToolKind>().OrderBy(t => (int)t).Select(Shortcut.DefaultFor).ToArray();
+
         public void Normalize()
         {
             Screenshot = Usable(Screenshot, Shortcut.DefaultScreenshot);
             Scroll = Usable(Scroll, Shortcut.DefaultScroll);
             Video = Usable(Video, Shortcut.DefaultVideo);
             Gif = Usable(Gif, Shortcut.DefaultGif);
+            ToolShortcuts = UsableForTools(ToolShortcuts ?? Array.Empty<Shortcut>());
             Games = Enum.IsDefined(typeof(GameMode), Games) ? Games : GameMode.ChooseArea;
             Quality = Enum.IsDefined(typeof(RecordingQuality), Quality) ? Quality : RecordingQuality.Balanced;
             VideoRate = VideoRates.Contains(VideoRate) ? VideoRate : 60;
@@ -179,6 +192,24 @@ namespace Frameboise.Core
         /// <summary>An empty shortcut is a choice (turned off); an invalid one is damage and falls back.</summary>
         private static Shortcut Usable(Shortcut shortcut, Shortcut fallback) =>
             shortcut == null || (!shortcut.IsEmpty && !shortcut.IsValid) ? fallback : shortcut;
+
+        /// <summary>The same for the tools. Of two with one shortcut, the first keeps it.</summary>
+        private static Shortcut[] UsableForTools(Shortcut[] stored)
+        {
+            Shortcut[] usable = DefaultToolShortcuts();
+            for (int i = 0; i < usable.Length; i++)
+            {
+                if (i < stored.Length && stored[i] != null && (stored[i].IsEmpty || stored[i].IsValidInEditor))
+                {
+                    usable[i] = stored[i];
+                }
+                if (usable.Take(i).Any(s => !s.IsEmpty && s.SameAs(usable[i])))
+                {
+                    usable[i] = Shortcut.None;
+                }
+            }
+            return usable;
+        }
 
         public FrameboiseSettings Clone()
         {

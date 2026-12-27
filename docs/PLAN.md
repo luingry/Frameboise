@@ -64,6 +64,9 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R35. (2026-12-26) High quality video keeps thin details sharp, with no visible noise.
 - R36. (2026-12-27) Several screenshots can be open at once: a new capture does not close the previous one.
 - R37. (2026-12-27) The controls only show while the focus or the pointer is on the screenshot.
+- R38. (2026-12-27) The area is resized from any point of its outline, not only from the handles.
+- R39. (2026-12-27) A step dragged by its circle keeps its tip where it points; dragged by the tip, it moves whole and keeps its shape.
+- R40. (2026-12-27) The shortcut of each editor tool can be changed in the settings. Choosing one that the application already uses says which function would lose it, and asks.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -224,6 +227,8 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 **Controls.** Two floating bars: options of the active tool (they cross-fade when the tool changes) with the size of the area, and tools, undo, redo, zoom level (only when not 100%), Save, Copy (primary) and Close. Above the area when they fit, else below, else over its top edge, always on the monitor that holds most of it (`ControlsPlacement`). They follow the area and can be dragged by their background, after which they follow it from the place they were given, and turn see-through while something is drawn below them. They fade out while the picture moves or its edges are dragged, and return on release or after 0.4 s of rest. They only show while the capture has the focus or the pointer (R37); without the focus, they stay 0.4 s after the pointer leaves, to give it time to come back.
 
+The keys are defaults (R40). A tool may take the key of a fixed command, such as Ctrl + C: it then answers first (`EditorController.ToolOf`) and the command keeps its button.
+
 | Tool | Key | Options | Wheel (range) |
 |---|---|---|---|
 | Select | V | Options of the selected element; with none selected, a drag moves the picture and its edges crop it | Scrolls the view when it does not fit |
@@ -266,11 +271,11 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 The classic style is a straight shaft with a plain triangular head. Dashed and dotted use the classic shape, with the head always solid.
 
-**Step.** A click places a circle with the next number. Dragging out of the circle while placing it, or later from its handle, pulls a tapered tip to any point, along the circle's own tangents, so it begins as wide as the circle; dragging back inside removes it. Digit color is black or white by contrast. Deleting a step renumbers the ones after it.
+**Step.** A click places a circle with the next number. Dragging out of the circle while placing it, or later from its handle, pulls a tapered tip to any point, along the circle's own tangents, so it begins as wide as the circle; dragging back inside removes it. A drag of the circle leaves the tip where it points; a drag of the tip moves everything (R39, `Element.DragBody`). Digit color is black or white by contrast. Deleting a step renumbers the ones after it.
 
 **Blur.** Applied on release, to whatever is below it in the stack, off the UI thread: downscale, three box-blur passes, edge clamping. Latest request wins while moving or using the wheel. The minimum intensity scales with the area so that blurred text cannot be read back at low settings.
 
-**Crop.** Draw, adjust with handles, Enter or Apply. Outside is dimmed. The crop stays editable.
+**Crop.** Draw, adjust with the handles or any point of the outline (R38), Enter or Apply. The edge keeps its distance to the pointer, so grabbing it does not move it. Without the crop tool, an annotation that crosses the outline is grabbed there instead. Outside is dimmed. The crop stays editable.
 
 **Text.** Edits in place, with a transparent text box in the final font and scale. Esc finishes the edit first. While typing, Ctrl + C copies the text selection and the wheel still changes the size.
 
@@ -350,7 +355,7 @@ Events: `started`, `progress` (once per second), `warning`, `stopped` (path, dur
 
 ### 4.7 Settings and module page
 
-Settings tab: the four shortcuts (with conflict detection and an explanation when Windows owns the key), recognize elements, full-screen game behavior, close after copying or saving, save folder, save automatically, fps (30, 60), quality (Balanced by default, High), smaller files (HEVC), pointer, system sound, microphone, countdown, GIF rate and width.
+Settings tab: the four shortcuts (with an explanation when Windows owns the key), the shortcuts of the editor's tools, both asking before they take one already in use (`Core/ShortcutSlot`), recognize elements, full-screen game behavior, close after copying or saving, save folder, save automatically, fps (30, 60), quality (Balanced by default, High), smaller files (HEVC), pointer, system sound, microphone, countdown, GIF rate and width.
 
 If the user picks plain `PrtSc` while Windows owns it, explain it and offer to open the Windows keyboard settings page. Do not change that setting for them.
 

@@ -83,7 +83,9 @@ The screen freezes the moment you press the shortcut, so open menus and tooltips
 
 ## The editor
 
-The capture is cut out and pinned over your desktop, where it was, lifted from it by a soft shadow, with the controls floating next to it. Drag the picture to move it, or its edges to crop it; the controls fade away meanwhile. Elements can go outside the picture: the copied image grows to include them, over a blurred version of the capture.
+The capture is cut out and pinned over your desktop, where it was, lifted from it by a soft shadow, with the controls floating next to it. Drag the picture to move it, or any point of its outline to crop it; the controls fade away meanwhile. Elements can go outside the picture: the copied image grows to include them, over a blurred version of the capture.
+
+The keys below are the defaults: each tool's key can be changed in the settings, which warn before taking one that Frameboise already uses.
 
 | Tool | Key | Good to know |
 |---|---|---|
@@ -92,10 +94,10 @@ The capture is cut out and pinned over your desktop, where it was, lifted from i
 | Rectangle | **R** | Solid, dashed or dotted, with or without a background, square or rounded corners |
 | Ellipse | **E** | **Shift** makes a circle |
 | Arrow | **A** | Drag the middle handle to bend it. Classic, dashed and dotted styles too |
-| Step | **S** | Each click adds the next number. Drag out of the circle to point at something |
+| Step | **S** | Each click adds the next number. Drag out of the circle to point at something; then drag the circle to move only it, or the tip to move everything |
 | Text | **T** | Any installed font. Double-click to edit it again |
 | Blur | **B** | Applied when you release; hides whatever is under it |
-| Crop | **C** | Can be changed or undone at any time |
+| Crop | **C** | Drag the outline, the corners or the inside. Can be changed or undone at any time |
 
 - With a tool active, the **mouse wheel** changes its size: line thickness, circle, text or blur strength.
 - **Ctrl + wheel** zooms, **Space + drag** moves the view, **Ctrl + 0** goes back to 100%.

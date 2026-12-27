@@ -5,11 +5,12 @@ using InputKey = System.Windows.Input.Key;
 
 namespace Frameboise.Core
 {
-    /// <summary>A global shortcut: modifiers plus one key, in the shape <c>RegisterHotKey</c> takes.</summary>
+    /// <summary>Modifiers plus one key, in the shape <c>RegisterHotKey</c> takes: a global shortcut, or one of the editor.</summary>
     [DataContract]
     public sealed class Shortcut
     {
         public const int PrintScreen = 0x2C;
+        private const int Escape = 0x1B;
 
         [DataMember(Order = 0)] public bool Ctrl { get; set; }
 
@@ -32,12 +33,30 @@ namespace Frameboise.Core
 
         public static Shortcut None => new Shortcut();
 
+        public static Shortcut DefaultFor(ToolKind tool) => new Shortcut { Key = "VPREASTBC"[(int)tool] };
+
+        /// <summary>What is being pressed.</summary>
+        public static Shortcut Of(InputKey key, ModifierKeys held) => new Shortcut
+        {
+            Ctrl = (held & ModifierKeys.Control) != 0,
+            Alt = (held & ModifierKeys.Alt) != 0,
+            Shift = (held & ModifierKeys.Shift) != 0,
+            Win = (held & ModifierKeys.Windows) != 0,
+            Key = KeyInterop.VirtualKeyFromKey(key),
+        };
+
         public bool IsEmpty => Key == 0;
 
         public bool HasModifier => Ctrl || Alt || Shift || Win;
 
         /// <summary>Print Screen and the function keys may stand alone; any other key would be lost for typing.</summary>
         public bool IsValid => !IsEmpty && !IsModifierKey(Key) && (HasModifier || Key == PrintScreen || (Key >= 0x70 && Key <= 0x87));
+
+        /// <summary>
+        /// In the editor nothing is being typed, so any key may stand alone. Not PrtSc and the Win combinations, which
+        /// Windows keeps for itself, nor Esc, which must always be a way out.
+        /// </summary>
+        public bool IsValidInEditor => !IsEmpty && !IsModifierKey(Key) && !Win && Key != PrintScreen && Key != Escape;
 
         /// <summary>Windows 11 opens the Snipping Tool with this one unless the user turns that off.</summary>
         public bool IsPlainPrintScreen => Key == PrintScreen && !HasModifier;

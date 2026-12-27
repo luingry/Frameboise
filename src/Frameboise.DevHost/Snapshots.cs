@@ -514,6 +514,16 @@ namespace Frameboise.DevHost
                 Pump(900);
                 Save(card, "page-3-settings");
             }
+            card.Child = settings = new SettingsView(controller);
+            settings.ShortcutRows.Single(r => r.Slot.Tool == ToolKind.Pencil).Offer(new Shortcut { Key = 'B' });
+            settings.ShortcutRows.Single(r => r.Slot.Capture == CaptureKind.Gif).Offer(new Shortcut { Ctrl = true, Key = 'C' });
+            controller.Settings.Update(s => s.SetShortcut(ToolKind.Text, Shortcut.None));
+            card.Measure(new Size(548, double.PositiveInfinity));
+            using (Host(card, 548, card.DesiredSize.Height + 60))
+            {
+                Pump(900);
+                Save(card, "page-4-shortcut-conflicts");
+            }
         }
 
         // ═══ Tools ═══

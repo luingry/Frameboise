@@ -25,6 +25,9 @@ namespace Frameboise.Tests
             ["Wheel: many small deltas are one notch (SmoothMice, touchpads)"] = SmoothWheel,
             ["Editor: wheel changes the tool or the selection, one undo per series"] = Wheel,
             ["Editor: steps count up and down"] = Steps,
+            ["Editor: a step moves by its circle with the tip in place, or whole by its tip"] = StepParts,
+            ["Editor: the outline of the area can be dragged anywhere along it"] = Outline,
+            ["Editor: tools answer to the shortcuts chosen for them"] = ToolKeys,
             ["Editor: text is added, edited and removed"] = Text,
             ["Editor: crop keeps everything and can grow back"] = Crop,
             ["Editor: copying or saving marks it clean"] = Clean,
@@ -221,6 +224,128 @@ namespace Frameboise.Tests
             Equal(11, c.State.NextStep, "and it goes on from there");
         }
 
+        private static void StepParts()
+        {
+            EditorController c = New();
+            c.SetTool(ToolKind.Step);
+            Drag(c, 300, 300, 500, 300);
+            StepElement Step() => (StepElement)c.State.Elements.Single();
+            Drag(c, 295, 305, 295, 405);
+            Equal(new Point(300, 400), Step().Center, "the circle went along");
+            Equal(new Point(500, 300), Step().Tip.Value, "what it points at stayed");
+            Equal(1, c.State.Elements.Count, "nothing new was drawn");
+            c.Undo();
+            Equal(new Point(300, 300), Step().Center, "one undo");
+            Drag(c, 400, 300, 420, 350);
+            Equal(new Point(320, 350), Step().Center, "by the tip, the circle");
+            Equal(new Point(520, 350), Step().Tip.Value, "and the tip go together");
+            c.Undo();
+            Drag(c, 500, 300, 500, 400);
+            Check(Step().Center == new Point(300, 300) && Step().Tip.Value == new Point(500, 400), "the handle at the end still moves only the end");
+            c.Undo();
+            c.SetTool(ToolKind.Select);
+            Drag(c, 277, 300, 257, 300); // just outside the circle, on the far side
+            Check(Step().Center == new Point(280, 300) && Step().Tip.Value == new Point(500, 300), "also without selecting it first");
+            c.Undo();
+            c.PointerDown(new Point(300, 300), ModifierKeys.None, 6, 4);
+            c.PointerMove(new Point(495, 300), ModifierKeys.None, 3);
+            Check(!((StepElement)c.Shown.Elements[0]).Tip.HasValue, "over what it points at there is no tip");
+            c.PointerMove(new Point(500, 400), ModifierKeys.None, 3);
+            Equal(new Point(500, 300), ((StepElement)c.Shown.Elements[0]).Tip.Value, "and it comes back in the same drag");
+            c.PointerUp();
+
+            c = New();
+            c.SetTool(ToolKind.Step);
+            Click(c, 100, 100);
+            Drag(c, 100, 100, 150, 100);
+            Check(Step().Center == new Point(150, 100) && !Step().Tip.HasValue, "without a tip, it just moves");
+        }
+
+        private static void Outline()
+        {
+            var area = new PixelRect(200, 150, 300, 200);
+            EditorController Framed() => new EditorController(EditorState.For(Paint(800, 600, dc => { })).WithCrop(area), new FrameboiseSettings().Tools);
+            var edges = new Dictionary<HandleKind, Point>
+            {
+                [HandleKind.Left] = new Point(203, 190),
+                [HandleKind.Right] = new Point(496, 300),
+                [HandleKind.Top] = new Point(260, 147),
+                [HandleKind.Bottom] = new Point(430, 354),
+            };
+            var results = new Dictionary<HandleKind, PixelRect>
+            {
+                [HandleKind.Left] = PixelRect.FromEdges(220, 150, 500, 350),
+                [HandleKind.Right] = PixelRect.FromEdges(200, 150, 520, 350),
+                [HandleKind.Top] = PixelRect.FromEdges(200, 180, 500, 350),
+                [HandleKind.Bottom] = PixelRect.FromEdges(200, 150, 500, 380),
+            };
+            foreach (KeyValuePair<HandleKind, Point> edge in edges)
+            {
+                Point p = edge.Value;
+                EditorController c = Framed();
+                Check(c.FrameAt(p, 6, 4, out HandleKind found) && found == edge.Key, "without the crop tool: " + edge.Key);
+                Check(c.StartFraming(p, 6, 4), "drag");
+                c.PointerMove(p + new Vector(20, 30), ModifierKeys.None, 3);
+                c.PointerUp();
+                Equal(results[edge.Key], c.State.Crop, edge.Key + " moves by as much as the pointer, and nothing else does");
+
+                c = Framed();
+                c.SetTool(ToolKind.Crop);
+                Equal(edge.Key, c.HandleAt(p, 6).Value, "with the crop tool");
+                Click(c, p.X, p.Y);
+                Equal(area.ToRect(), c.CropDraft.Value, "a click moves nothing");
+                Drag(c, p.X, p.Y, p.X + 20, p.Y + 30);
+                c.ApplyCrop();
+                Equal(results[edge.Key], c.State.Crop, edge.Key + " with the crop tool");
+            }
+            EditorController o = Framed();
+            Check(!o.FrameAt(new Point(210, 190), 6, 4, out _) && !o.FrameAt(new Point(190, 190), 6, 4, out _), "not away from it");
+            Check(!o.FrameAt(new Point(200, 380), 6, 4, out _), "nor where it would go on");
+            Check(o.FrameAt(new Point(201, 152), 6, 4, out HandleKind corner) && corner == HandleKind.TopLeft, "corners are still corners");
+
+            // An annotation over the outline is grabbed there; the handles still win.
+            o.SetTool(ToolKind.Rectangle);
+            Drag(o, 450, 170, 550, 210);
+            o.SetTool(ToolKind.Select);
+            Check(!o.StartFraming(new Point(500, 170), 6, 4) && o.StartFraming(new Point(500, 190), 6, 4), "its line, not its open inside");
+            o.PointerUp();
+
+            // The whole screen: from inside, out and back.
+            o = New();
+            o.SetTool(ToolKind.Crop);
+            Drag(o, 796, 100, 700, 100);
+            Equal(704.0, o.CropDraft.Value.Right, "in");
+            Drag(o, 708, 100, 799, 100);
+            Equal(800.0, o.CropDraft.Value.Right, "and back to the very end, where the pointer stops");
+
+            // A tiny area can still be moved.
+            o = new EditorController(EditorState.For(Paint(800, 600, dc => { })).WithCrop(new PixelRect(100, 100, 40, 16)), new FrameboiseSettings().Tools);
+            o.SetTool(ToolKind.Crop);
+            Check(!o.HandleAt(new Point(110, 108), 9).HasValue && o.WouldMove(new Point(110, 108), 4), "its middle moves it");
+        }
+
+        private static void ToolKeys()
+        {
+            EditorController c = New();
+            Check(c.KeyDown(Key.B, ModifierKeys.None) && c.Tool == ToolKind.Blur, "default");
+            Check(c.KeyDown(Key.R, ModifierKeys.Shift) && c.Tool == ToolKind.Rectangle, "a held Shift does not matter");
+            var settings = new FrameboiseSettings();
+            settings.SetShortcut(ToolKind.Blur, new Shortcut { Key = 'Q' });
+            settings.SetShortcut(ToolKind.Arrow, new Shortcut { Ctrl = true, Key = 'D' });
+            settings.SetShortcut(ToolKind.Text, new Shortcut { Shift = true, Key = 'Q' });
+            settings.SetShortcut(ToolKind.Step, Shortcut.None);
+            c.ToolKeys = settings.ToolShortcuts;
+            Check(!c.KeyDown(Key.B, ModifierKeys.None) && c.Tool == ToolKind.Rectangle, "the old key is free");
+            Check(!c.KeyDown(Key.S, ModifierKeys.None) && !c.KeyDown(Key.None, ModifierKeys.None), "one turned off answers to nothing");
+            Check(c.KeyDown(Key.Q, ModifierKeys.None) && c.Tool == ToolKind.Blur, "the new one");
+            Check(c.KeyDown(Key.Q, ModifierKeys.Shift) && c.Tool == ToolKind.Text, "the exact combination comes first");
+            c.SetTool(ToolKind.Rectangle);
+            Drag(c, 100, 100, 200, 200);
+            Check(c.KeyDown(Key.D, ModifierKeys.Control) && c.Tool == ToolKind.Arrow && c.State.Elements.Count == 1, "before the command that had it");
+            c.Undo();
+            Check(c.KeyDown(Key.Y, ModifierKeys.Control) && c.State.Elements.Count == 1, "the other commands stay");
+        }
+
         private static void Text()
         {
             EditorController c = New();
@@ -246,16 +371,16 @@ namespace Frameboise.Tests
         private static void Frame()
         {
             var c = new EditorController(EditorState.For(Paint(800, 600, dc => { })).WithCrop(new PixelRect(200, 150, 300, 200)), new FrameboiseSettings().Tools);
-            Check(!c.StartFraming(new Point(350, 250), 6), "the inside moves the picture, not the area");
+            Check(!c.StartFraming(new Point(350, 250), 6, 4), "the inside moves the picture, not the area");
             Check(c.IsBare(new Point(350, 250), 6, 4), "there is nothing else to grab there");
-            Check(c.StartFraming(new Point(500, 350), 6), "a corner of the area");
+            Check(c.StartFraming(new Point(500, 350), 6, 4), "a corner of the area");
             c.PointerUp();
             Check(!c.CanUndo && c.CropDraft == null, "a click changes nothing");
-            c.StartFraming(new Point(200, 150), 6);
+            c.StartFraming(new Point(200, 150), 6, 4);
             c.PointerMove(new Point(250, 200), ModifierKeys.None, 3);
             c.PointerUp();
             Equal(new PixelRect(250, 200, 250, 150), c.State.Crop, "cropped by a corner");
-            c.StartFraming(new Point(500, 350), 6);
+            c.StartFraming(new Point(500, 350), 6, 4);
             c.PointerMove(new Point(700, 500), ModifierKeys.None, 3);
             c.PointerUp();
             Equal(new PixelRect(250, 200, 450, 300), c.State.Crop, "enlarged by a corner, beyond what was captured");
@@ -264,7 +389,7 @@ namespace Frameboise.Tests
             c.Undo();
             Equal(new PixelRect(200, 150, 300, 200), c.State.Crop, "one undo step each");
             c.SetTool(ToolKind.Rectangle);
-            Check(!c.StartFraming(new Point(200, 150), 6), "with a drawing tool the area stays put");
+            Check(!c.StartFraming(new Point(200, 150), 6, 4), "with a drawing tool the area stays put");
             Drag(c, 220, 170, 260, 210);
             Check(c.IsDirty, "an annotation is");
         }

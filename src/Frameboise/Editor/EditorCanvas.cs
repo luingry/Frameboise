@@ -741,7 +741,7 @@ namespace Frameboise.Editor
             {
                 Point at = ToImage(p);
                 double reach = Theme.Number("Editor.HandleHit") / Scale, tolerance = HitTolerance / Scale;
-                if (e.ClickCount == 1 && _controller.StartFraming(at, reach))
+                if (e.ClickCount == 1 && _controller.StartFraming(at, reach, tolerance))
                 {
                     CaptureMouse();
                 }
@@ -829,7 +829,7 @@ namespace Frameboise.Editor
                 Point p = ToImage(Mouse.GetPosition(this));
                 double reach = Theme.Number("Editor.HandleHit") / Scale;
                 HandleKind? handle = _controller.HandleAt(p, reach);
-                cursor = _controller.FrameAt(p, reach, out HandleKind edge) ? CursorOf(edge)
+                cursor = _controller.FrameAt(p, reach, HitTolerance / Scale, out HandleKind edge) ? CursorOf(edge)
                     : IsPicture(p) && _controller.IsBare(p, reach, HitTolerance / Scale) ? Cursors.SizeAll
                     : IsOutside(p) ? Cursors.Arrow
                     : handle.HasValue ? CursorOf(handle.Value)

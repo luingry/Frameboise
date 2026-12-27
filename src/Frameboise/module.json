@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,15 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.6.0",
+      "notes": [
+        "Crop: drag any point of the outline to resize the area, not only the handles.",
+        "Step: drag the circle to move only it, with the tip still pointing at the same place, or drag the tip to move everything.",
+        "Settings: choose the shortcut of each editor tool.",
+        "A shortcut that Frameboise already uses is only replaced after you confirm, and the settings say which function would lose it."
+      ]
+    },
     {
       "version": "0.5.0",
       "notes": [

@@ -20,6 +20,7 @@ namespace Frameboise.Tests
             ["Texts: every key used by the sources exists, and none is left over"] = KeysExist,
             ["Texts: language follows the host's setting"] = HostLanguage,
             ["Shortcuts: validity, defaults and keycaps"] = Shortcuts,
+            ["Shortcuts: a conflict is named, and replacing takes it from the other"] = Conflicts,
             ["Settings: round trip, normalization and .bak"] = SettingsStoreWorks,
             ["Settings: without a folder nothing is written"] = SettingsInMemory,
             ["Tool styles: wheel steps, limits and colors"] = ToolStyles,
@@ -69,6 +70,9 @@ namespace Frameboise.Tests
             {
                 Check(Strings.Has("Tool." + tool), "Tool." + tool);
             }
+            string slots = File.ReadAllText(Path.Combine(Repository, "src", "Frameboise", "Core", "ShortcutSlot.cs"));
+            string[] commands = Regex.Matches(slots.Substring(slots.IndexOf("class EditorCommands", StringComparison.Ordinal)), @"""([A-Z][A-Za-z]+)""").Cast<Match>().Select(m => m.Groups[1].Value).Distinct().ToArray();
+            Check(commands.Length > 10 && commands.All(k => Strings.Has("Command." + k)), "Command names: " + string.Join(", ", commands.Where(k => !Strings.Has("Command." + k))));
             foreach (string line in Enum.GetNames(typeof(LineStyle)))
             {
                 Check(Strings.Has("Line." + line), "Line." + line);
@@ -79,7 +83,7 @@ namespace Frameboise.Tests
             }
 
             // A text nobody shows is noise for translators. Prefixes built at run time are exempt.
-            string[] dynamic = { "Capture.", "Tray.", "Home.Action.", "Shortcut.Hint.", "Scroll.End.", "Tool.", "Line.", "Arrow.", "Warning.", "Error." };
+            string[] dynamic = { "Capture.", "Tray.", "Home.Action.", "Shortcut.Hint.", "Scroll.End.", "Tool.", "Command.", "Line.", "Arrow.", "Warning.", "Error." };
             string[] unused = Strings.EnglishTable.Keys.Where(k => !dynamic.Any(k.StartsWith) && source.IndexOf(k, StringComparison.Ordinal) < 0).ToArray();
             Check(unused.Length == 0, "Unused keys: " + string.Join(", ", unused));
         }
@@ -122,6 +126,47 @@ namespace Frameboise.Tests
             Check(!new Shortcut { Ctrl = true, Key = 0x11 }.IsValid, "Ctrl alone is not a shortcut");
             Check(!Shortcut.None.IsValid && Shortcut.None.IsEmpty, "none");
             Equal(6u, new Shortcut { Ctrl = true, Shift = true, Key = 0x41 }.Modifiers, "MOD_CONTROL | MOD_SHIFT");
+        }
+
+        private static void Conflicts()
+        {
+            ShortcutSlot Tool(ToolKind tool) => ShortcutSlot.All.Single(s => s.Tool == tool);
+            ShortcutSlot Of(CaptureKind kind) => ShortcutSlot.All.Single(s => s.Capture == kind);
+            var settings = new FrameboiseSettings();
+            foreach (ShortcutSlot slot in ShortcutSlot.All)
+            {
+                Check(slot.Accepts(slot.Default) && slot.Rivals(settings, slot.Default).Count == 0, slot.Name + ": its default is free");
+            }
+            Equal("V P R E A S T B C", string.Join(" ", settings.ToolShortcuts.Select(s => s.ToString())), "the keys tools always had");
+
+            var b = new Shortcut { Key = 'B' };
+            Equal("Blur", Tool(ToolKind.Pencil).Rivals(settings, b).Single(), "another tool");
+            Tool(ToolKind.Pencil).Assign(settings, b);
+            Check(settings.ShortcutOf(ToolKind.Pencil).SameAs(b) && settings.ShortcutOf(ToolKind.Blur).IsEmpty, "taken from it");
+            Equal(0, Tool(ToolKind.Blur).Rivals(settings, new Shortcut { Key = 'P' }).Count, "and the old key is free");
+
+            var f9 = new Shortcut { Key = 0x78 };
+            Of(CaptureKind.Gif).Assign(settings, f9);
+            Equal("Record GIF", Tool(ToolKind.Crop).Rivals(settings, f9).Single(), "a tool with the key of a capture");
+            Tool(ToolKind.Crop).Assign(settings, f9);
+            Check(settings.Gif.IsEmpty, "taken from the capture");
+            Equal("Crop", Of(CaptureKind.Video).Rivals(settings, f9).Single(), "a capture with the key of a tool");
+            Of(CaptureKind.Video).Assign(settings, Shortcut.None);
+            Of(CaptureKind.Scroll).Assign(settings, Shortcut.None);
+            Check(settings.ShortcutOf(ToolKind.Crop).SameAs(f9) && Of(CaptureKind.Video).Rivals(settings, Shortcut.None).Count == 0, "being off is not a conflict");
+
+            Equal("Copy the image", Tool(ToolKind.Text).Rivals(settings, new Shortcut { Ctrl = true, Key = 'C' }).Single(), "a command of the editor");
+            Equal("Save as", Of(CaptureKind.Screenshot).Rivals(settings, new Shortcut { Ctrl = true, Shift = true, Key = 'S' }).Single(), "also for a capture");
+            Equal(0, Tool(ToolKind.Text).Rivals(settings, new Shortcut { Ctrl = true, Alt = true, Key = 'C' }).Count, "a free one");
+
+            Check(!Tool(ToolKind.Text).Accepts(new Shortcut { Win = true, Key = 'T' }) && !Tool(ToolKind.Text).Accepts(new Shortcut { Key = Shortcut.PrintScreen }), "keys Windows keeps");
+            Check(!Tool(ToolKind.Text).Accepts(new Shortcut { Key = 0x1B }) && !Of(CaptureKind.Gif).Accepts(b), "Esc for a tool, a letter for a capture");
+
+            FrameboiseSettings read = SettingsStore.Deserialize(SettingsStore.Serialize(settings));
+            Equal(string.Join("/", settings.ToolShortcuts.Select(s => s.ToString())), string.Join("/", read.ToolShortcuts.Select(s => s.ToString())), "round trip");
+            Equal("V", SettingsStore.Deserialize("{}").ShortcutOf(ToolKind.Select).ToString(), "settings from before");
+            read = SettingsStore.Deserialize("{\"ToolShortcuts\":[{\"Key\":80},null,{\"Key\":16}]}");
+            Equal("P//R/E/A/S/T/B/C", string.Join("/", read.ToolShortcuts.Select(s => s.ToString())), "repaired, with no key twice");
         }
 
         private static void SettingsStoreWorks()

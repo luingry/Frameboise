@@ -101,6 +101,11 @@ namespace Frameboise.Editor.Elements
 
         public abstract Element Move(Vector by);
 
+        /// <summary>A drag of the element itself, not of a handle. Always called on it as it was when the drag began.</summary>
+        /// <param name="from">Where it was grabbed.</param>
+        /// <param name="tolerance">Distance at which it is hit.</param>
+        public virtual Element DragBody(Point from, Vector by, double tolerance) => Move(by);
+
         public abstract Element WithStyle(ToolStyle style);
 
         /// <summary>The same element with a new identity, for Duplicate.</summary>

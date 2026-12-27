@@ -28,6 +28,7 @@ namespace Frameboise.Editor
         private List<Point> _stroke;
         private double _unit = 1;    // one screen pixel of the hand, in image pixels
         private Rect _cropStart;
+        private Vector _grab;        // from the pointer to the edge or corner it holds
         private bool _framing;       // the frame is being dragged without the crop tool
         private bool _framed;        // and it really moved
         private int? _selected;
@@ -80,6 +81,9 @@ namespace Frameboise.Editor
         public ToolStyle ActiveStyle => Selected?.Style ?? Draft?.Style ?? _styles[(int)Tool];
 
         public IReadOnlyList<ToolStyle> Styles => _styles;
+
+        /// <summary>The shortcut of each tool, by its number.</summary>
+        public IReadOnlyList<Shortcut> ToolKeys { get; set; } = FrameboiseSettings.DefaultToolShortcuts();
 
         public bool CanUndo => _history.CanUndo;
 
@@ -208,7 +212,7 @@ namespace Frameboise.Editor
                     Raise();
                     break;
                 case Gesture.Moving:
-                    Preview(_original.Move(Direction(p - _press, shift)));
+                    Preview(_original.DragBody(_press, Direction(p - _press, shift), HitTolerance * _unit));
                     break;
                 case Gesture.Handle:
                     Preview(_original.DragHandle(_handle, p, shift, alt));
@@ -222,7 +226,7 @@ namespace Frameboise.Editor
                     Raise();
                     break;
                 case Gesture.CropHandle:
-                    CropDraft = Clip(BoxGeometry.Drag(_cropStart, _handle, p, shift, alt));
+                    CropDraft = Clip(BoxGeometry.Drag(_cropStart, _handle, Held(p), shift, alt));
                     Raise();
                     break;
             }
@@ -304,8 +308,12 @@ namespace Frameboise.Editor
         /// <summary>Which handle a pointer here would grab, for the cursor.</summary>
         public HandleKind? HandleAt(Point p, double reach)
         {
-            IReadOnlyList<Handle> handles = Tool == ToolKind.Crop ? CropHandles : Selected?.Handles;
-            return handles != null && TryHandle(handles, p, reach, out HandleKind kind) ? kind : (HandleKind?)null;
+            if (Tool == ToolKind.Crop)
+            {
+                return CropDraft.HasValue && TryArea(CropDraft.Value, p, reach, out HandleKind edge) ? edge : (HandleKind?)null;
+            }
+            Element selected = Selected;
+            return selected != null && TryHandle(selected.Handles, p, reach, out HandleKind kind) ? kind : (HandleKind?)null;
         }
 
         /// <summary>Whether a drag from here moves something.</summary>
@@ -326,11 +334,15 @@ namespace Frameboise.Editor
 
         public IReadOnlyList<Handle> FrameHandles => HandlesOf(State.Crop.ToRect());
 
-        /// <summary>The handle of the area that a drag from here would move.</summary>
-        public bool FrameAt(Point p, double reach, out HandleKind handle)
+        /// <summary>
+        /// The corner or edge of the area that a drag from here would move. An annotation that crosses the outline is still
+        /// grabbed there, but not at a handle.
+        /// </summary>
+        public bool FrameAt(Point p, double reach, double tolerance, out HandleKind handle)
         {
             handle = default(HandleKind);
-            return CanFrame && TryHandle(FrameHandles, p, reach, out handle);
+            return CanFrame && (TryHandle(FrameHandles, p, reach, out handle)
+                || (TryArea(State.Crop.ToRect(), p, reach, out handle) && !State.Elements.Any(e => e.Hit(p, tolerance, generous: false))));
         }
 
         /// <summary>Whether there is only picture here, with nothing of its own to grab.</summary>
@@ -338,10 +350,10 @@ namespace Frameboise.Editor
             Tool == ToolKind.Select && !IsBusy && !HandleAt(p, reach).HasValue && HitTest(p, tolerance) == null;
 
         /// <summary>Begins such a drag. The new area is committed on release, as one undo step.</summary>
-        public bool StartFraming(Point p, double reach)
+        public bool StartFraming(Point p, double reach, double tolerance)
         {
             CancelGesture();
-            if (!FrameAt(p, reach, out HandleKind handle))
+            if (!FrameAt(p, reach, tolerance, out HandleKind handle))
             {
                 return false;
             }
@@ -350,6 +362,7 @@ namespace Frameboise.Editor
             _cropStart = State.Crop.ToRect();
             CropDraft = _cropStart;
             _handle = handle;
+            _grab = GrabOf(_cropStart, handle, p);
             _gesture = Gesture.CropHandle;
             _framing = true;
             _framed = false;
@@ -473,6 +486,50 @@ namespace Frameboise.Editor
             return found;
         }
 
+        /// <summary>A handle of an area, or else the edge that passes here: all of the outline can be dragged.</summary>
+        private bool TryArea(Rect area, Point p, double reach, out HandleKind kind)
+        {
+            if (TryHandle(HandlesOf(area), p, reach, out kind))
+            {
+                return true;
+            }
+            if (!Rect.Inflate(area, reach, reach).Contains(p))
+            {
+                return false;
+            }
+            // Inside a small area some room must be left to move it.
+            double across = Math.Min(reach, area.Width / 4), down = Math.Min(reach, area.Height / 4), best = double.MaxValue;
+            foreach ((HandleKind edge, double inside, double limit) in new[]
+            {
+                (HandleKind.Left, p.X - area.Left, across),
+                (HandleKind.Right, area.Right - p.X, across),
+                (HandleKind.Top, p.Y - area.Top, down),
+                (HandleKind.Bottom, area.Bottom - p.Y, down),
+            })
+            {
+                if (inside <= limit && Math.Abs(inside) < best)
+                {
+                    best = Math.Abs(inside);
+                    kind = edge;
+                }
+            }
+            return best < double.MaxValue;
+        }
+
+        private Vector GrabOf(Rect area, HandleKind handle, Point p) => HandlesOf(area).First(h => h.Kind == handle).Position - p;
+
+        /// <summary>
+        /// Where the edge goes: it keeps its distance to the pointer, so grabbing it does not move it. At the end of the
+        /// picture, which can be the end of the screen, the pointer goes no further and the edge must still get there.
+        /// </summary>
+        private Point Held(Point p)
+        {
+            Point to = p + _grab;
+            return new Point(
+                p.X <= 0 ? Math.Min(to.X, p.X) : p.X >= State.Whole.Width - 1 ? Math.Max(to.X, State.Whole.Width) : to.X,
+                p.Y <= 0 ? Math.Min(to.Y, p.Y) : p.Y >= State.Whole.Height - 1 ? Math.Max(to.Y, State.Whole.Height) : to.Y);
+        }
+
         private static Vector Direction(Vector by, bool straight) =>
             !straight ? by : Math.Abs(by.X) >= Math.Abs(by.Y) ? new Vector(by.X, 0) : new Vector(0, by.Y);
 
@@ -563,8 +620,9 @@ namespace Frameboise.Editor
         private void CropDown(Point p, double reach)
         {
             _cropStart = CropDraft ?? State.Whole.ToRect();
-            if (TryHandle(CropHandles, p, reach, out _handle))
+            if (TryArea(_cropStart, p, reach, out _handle))
             {
+                _grab = GrabOf(_cropStart, _handle, p);
                 _gesture = Gesture.CropHandle;
             }
             else
@@ -647,6 +705,12 @@ namespace Frameboise.Editor
         /// </summary>
         public bool KeyDown(Key key, ModifierKeys modifiers)
         {
+            // First: the user may have given a tool the key of a command.
+            if (ToolOf(key, modifiers) is ToolKind tool)
+            {
+                SetTool(tool);
+                return true;
+            }
             bool ctrl = (modifiers & ModifierKeys.Control) != 0, shift = (modifiers & ModifierKeys.Shift) != 0;
             if (ctrl)
             {
@@ -701,29 +765,31 @@ namespace Frameboise.Editor
                 case Key.Escape:
                     return Escape();
             }
-            if ((modifiers & ~ModifierKeys.Shift) == 0 && ToolOf(key) is ToolKind tool)
-            {
-                SetTool(tool);
-                return true;
-            }
             return false;
         }
 
-        public static ToolKind? ToolOf(Key key)
+        /// <summary>The tool these keys choose. A Shift held for something else does not get in the way.</summary>
+        public ToolKind? ToolOf(Key key, ModifierKeys modifiers)
         {
-            switch (key)
+            Shortcut pressed = Shortcut.Of(key, modifiers);
+            ToolKind? tool = ToolOf(pressed);
+            if (!tool.HasValue && modifiers == ModifierKeys.Shift && EditorCommands.NameOf(pressed) == null)
             {
-                case Key.V: return ToolKind.Select;
-                case Key.P: return ToolKind.Pencil;
-                case Key.R: return ToolKind.Rectangle;
-                case Key.E: return ToolKind.Ellipse;
-                case Key.A: return ToolKind.Arrow;
-                case Key.S: return ToolKind.Step;
-                case Key.T: return ToolKind.Text;
-                case Key.B: return ToolKind.Blur;
-                case Key.C: return ToolKind.Crop;
-                default: return null;
+                tool = ToolOf(Shortcut.Of(key, ModifierKeys.None));
             }
+            return tool;
+        }
+
+        private ToolKind? ToolOf(Shortcut pressed)
+        {
+            for (int i = 0; i < ToolKeys.Count && !pressed.IsEmpty; i++)
+            {
+                if (ToolKeys[i].SameAs(pressed))
+                {
+                    return (ToolKind)i;
+                }
+            }
+            return null;
         }
 
         /// <summary>One step back: the drag, then the crop, then the selection. False when nothing is left.</summary>

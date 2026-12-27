@@ -8,6 +8,10 @@
         <TextBlock Text="{fb:Loc Settings.Shortcuts}" Style="{StaticResource Text.Overline}" />
         <StackPanel x:Name="Shortcuts" />
 
+        <TextBlock Text="{fb:Loc Settings.Tools}" Style="{StaticResource Text.Overline}" Margin="0,28,0,0" />
+        <TextBlock Text="{fb:Loc Settings.Tools.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,8,0,0" />
+        <StackPanel x:Name="ToolShortcuts" />
+
         <TextBlock Text="{fb:Loc Settings.Capture}" Style="{StaticResource Text.Overline}" Margin="0,28,0,0" />
         <CheckBox x:Name="Recognize" Style="{StaticResource Switch}" Margin="0,12,0,0">
             <StackPanel>
