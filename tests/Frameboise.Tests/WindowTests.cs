@@ -312,8 +312,35 @@ namespace Frameboise.Tests
                 ((EditorView)editor.Content).HandleKey(Key.C, ModifierKeys.Control, (char)0);
                 WaitFor(() => !editor.IsVisible, "copying closes it");
                 Check(Clipboard.ContainsImage(), "with the image copied");
+
+                // A right click discards, edits and open question included.
+                foreach (bool asking in new[] { false, true })
+                {
+                    Clipboard.Clear();
+                    editor = OpenEditor(settings, owner);
+                    view = (EditorView)editor.Content;
+                    view.Controller.SetTool(ToolKind.Rectangle);
+                    view.Controller.PointerDown(new Point(40, 40), ModifierKeys.None, 6, 4);
+                    view.Controller.PointerMove(new Point(200, 120), ModifierKeys.None, 3);
+                    view.Controller.PointerUp();
+                    if (asking)
+                    {
+                        editor.Close();
+                        Check(view.IsQuestionOpen, "the question is open");
+                    }
+                    RightButton(view.Surface.Canvas, Mouse.PreviewMouseUpEvent);
+                    Check(editor.IsVisible, "a release that began elsewhere, as in the picker, does nothing");
+                    RightButton(view.Surface.Canvas, Mouse.PreviewMouseDownEvent);
+                    Check(editor.IsVisible, "the press alone does not close: the release would reach what is below");
+                    RightButton(view.Surface.Canvas, Mouse.PreviewMouseUpEvent);
+                    Check(!editor.IsVisible, "a right click closes without asking");
+                    Check(!Clipboard.ContainsImage(), "and copies nothing");
+                }
             }
         }
+
+        private static void RightButton(UIElement target, RoutedEvent what) =>
+            target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right) { RoutedEvent = what });
 
         private static readonly PixelRect Place = new PixelRect(40, 30, 320, 200);
 

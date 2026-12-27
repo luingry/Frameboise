@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,15 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.3.0",
+      "notes": [
+        "Pencil: much smoother lines, with no jagged edges or bumps, already while you draw.",
+        "Rectangle: a new option rounds the corners.",
+        "Step: the pointer now begins as wide as the circle.",
+        "Right-click with the editor open to close it and discard the screenshot."
+      ]
+    },
     {
       "version": "0.2.0",
       "notes": [

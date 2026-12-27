@@ -40,6 +40,7 @@ namespace Frameboise.DevHost
             Picker();
             Editor();
             Sheet();
+            Pencil();
             Recording();
             Scrolling();
             Pages();
@@ -187,13 +188,18 @@ namespace Frameboise.DevHost
                 File.WriteAllBytes(Path.Combine(_output, "editor-14-outside-copied.png"), PngEncoder.Encode(copy.Result));
             }
 
-            // A narrow monitor, with the longest set of options.
+            // A narrow monitor, with the two longest sets of options.
             controller = Annotated(new PixelRect(300, 130, 700, 800));
             controller.SetTool(ToolKind.Text);
             using (Host(View(controller, out EditorView narrow, 720), 720, Desk.Height))
             {
                 Pump(700);
                 Save(narrow, "editor-12-narrow", 1);
+                controller.SetTool(ToolKind.Rectangle);
+                controller.ChangeStyle(s => s.WithRadius(24));
+                Drag(controller, new Point(560, 700), new Point(900, 880));
+                Pump(700);
+                Save(narrow, "editor-12-narrow-rectangle", 1);
             }
         }
 
@@ -288,6 +294,12 @@ namespace Frameboise.DevHost
                 Add(new ShapeElement(ToolKind.Rectangle, new Rect(x, 712, 200, 60), box.WithSize(16).WithColor("#FF34C759")));
             }
             Add(new ShapeElement(ToolKind.Rectangle, new Rect(810, 490, 200, 90), ToolStyle.DefaultFor(ToolKind.Rectangle).WithColor(null).WithFill("#FFFFCC00")));
+            double[] radii = { 8, 24, 100 };
+            for (int i = 0; i < radii.Length; i++)
+            {
+                ToolStyle rounded = ToolStyle.DefaultFor(ToolKind.Rectangle).WithRadius(radii[i]).WithLine((LineStyle)i);
+                Add(new ShapeElement(ToolKind.Rectangle, new Rect(1070 + i * 140, 660, 120, 70), rounded.WithSize(5).WithFill("#402F80ED")));
+            }
             double[] sizes = { 20, 40, 70, 120 };
             string[] colors = { "#FFFF3B30", "#FFFFCC00", "#FF111111", "#FF2F80ED" };
             double left = 60;
@@ -305,7 +317,7 @@ namespace Frameboise.DevHost
             Add(new TextElement(new Point(700, 970), "Strikethrough", text.WithStrikethrough(true)));
             Add(new TextElement(new Point(700, 1030), "Two lines\nof Georgia", text.WithFont("Georgia").WithColor("#FF0F766E")));
             var wave = Enumerable.Range(0, 120).Select(i => new Point(1080 + i * 3, 560 + Math.Sin(i / 9.0) * 40)).ToList();
-            Add(new StrokeElement(wave, ToolStyle.DefaultFor(ToolKind.Pencil).WithSize(6)).Simplified());
+            Add(StrokeElement.Smooth(wave, 1, ToolStyle.DefaultFor(ToolKind.Pencil).WithSize(6)));
             ToolStyle blur = ToolStyle.DefaultFor(ToolKind.Blur);
             Add(new BlurElement(new Rect(1070, 800, 180, 80), blur.WithSize(4)));
             Add(new BlurElement(new Rect(1270, 800, 180, 80), blur.WithSize(12)));
@@ -317,6 +329,52 @@ namespace Frameboise.DevHost
                 Pump(20);
             }
             File.WriteAllBytes(Path.Combine(_output, "sheet-elements.png"), PngEncoder.Encode(export.Result));
+        }
+
+        /// <summary>Lines of an unsteady hand in whole pixels: what the pointer did (left) and the pencil's line (right).</summary>
+        private static void Pencil()
+        {
+            var shapes = new List<Func<double, Point>>
+            {
+                t => new Point(40 + 560 * t, 60 + 26 * t),                                  // almost straight
+                t => new Point(40 + 560 * t, 170 + 45 * Math.Sin(t * 12)),                  // wave
+                t => new Point(130 + 80 * Math.Cos(t * 6.6), 340 + 70 * Math.Sin(t * 6.6)), // circle
+                t => t < 0.35 ? new Point(270 + 130 * t, 340 + 200 * t) : new Point(315.5 + 230 * (t - 0.35), 410 - 230 * (t - 0.35)), // check mark
+                t => new Point(500 + 90 * t + 11 * Math.Sin(t * 38), 340 - 14 * Math.Cos(t * 38)), // small loops, as in writing
+            };
+            double[] sizes = { 4, 10, 4, 8, 3 }, lengths = { 560, 700, 480, 230, 420 };
+            var random = new Random(7);
+            var visual = new DrawingVisual();
+            using (DrawingContext dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 1300, 900));
+                foreach (double pace in new[] { 1.5, 14 }) // pixels between two events: slow, fast
+                {
+                    dc.PushTransform(new TranslateTransform(0, pace < 2 ? 0 : 440));
+                    for (int s = 0; s < shapes.Count; s++)
+                    {
+                        int count = (int)(lengths[s] / pace);
+                        double drift = random.NextDouble() * 6;
+                        List<Point> raw = Enumerable.Range(0, count + 1).Select(i =>
+                        {
+                            Point p = shapes[s]((double)i / count);
+                            double along = i * pace;
+                            return new Point(
+                                Math.Round(p.X + Math.Sin(along / 5 + drift) * 0.8 + random.NextDouble() - 0.5),
+                                Math.Round(p.Y + Math.Sin(along / 7 + drift) * 1.1 + random.NextDouble() - 0.5));
+                        }).ToList();
+                        ToolStyle style = ToolStyle.DefaultFor(ToolKind.Pencil).WithSize(sizes[s]);
+                        new StrokeElement(raw, style).Draw(dc);
+                        dc.PushTransform(new TranslateTransform(650, 0));
+                        StrokeElement.Smooth(raw, 1, style).Draw(dc);
+                        dc.Pop();
+                    }
+                    dc.Pop();
+                }
+            }
+            var image = new RenderTargetBitmap(1300, 900, 96, 96, PixelFormats.Pbgra32);
+            image.Render(visual);
+            File.WriteAllBytes(Path.Combine(_output, "sheet-pencil.png"), PngEncoder.Encode(image));
         }
 
         // ═══ Recording ═══

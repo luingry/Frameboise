@@ -88,8 +88,8 @@ The capture is cut out and pinned over your desktop, where it was, lifted from i
 | Tool | Key | Good to know |
 |---|---|---|
 | Select | **V** | Click any element to move, resize or change it |
-| Pencil | **P** | The stroke is smoothed when you release |
-| Rectangle | **R** | Solid, dashed or dotted, with or without a background |
+| Pencil | **P** | The stroke is smoothed as you draw |
+| Rectangle | **R** | Solid, dashed or dotted, with or without a background, square or rounded corners |
 | Ellipse | **E** | **Shift** makes a circle |
 | Arrow | **A** | Drag the middle handle to bend it. Classic, dashed and dotted styles too |
 | Step | **S** | Each click adds the next number. Drag out of the circle to point at something |
@@ -100,9 +100,8 @@ The capture is cut out and pinned over your desktop, where it was, lifted from i
 - With a tool active, the **mouse wheel** changes its size: line thickness, circle, text or blur strength.
 - **Ctrl + wheel** zooms, **Space + drag** moves the view, **Ctrl + 0** goes back to 100%.
 - **Ctrl + Z** and **Ctrl + Y** undo and redo, **Ctrl + D** duplicates, **Ctrl + [** and **Ctrl + ]** change what is on top, and the arrow keys nudge.
-- **Ctrl + C** copies the finished image and **Ctrl + S** saves it; both close the capture, unless you turn that off in the settings. **Ctrl + Shift + S** asks where to save, as PNG or JPEG. **Esc** closes.
-
-If you close with changes you neither copied nor saved, Frameboise asks first.
+- **Ctrl + C** copies the finished image and **Ctrl + S** saves it; both close the capture, unless you turn that off in the settings. **Ctrl + Shift + S** asks where to save, as PNG or JPEG.
+- **Right-click** anywhere on the capture discards it at once, changes included. **Esc** closes it too, but asks first if there are changes you neither copied nor saved.
 
 ## Copying text
 

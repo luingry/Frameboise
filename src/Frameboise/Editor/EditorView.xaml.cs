@@ -310,6 +310,14 @@ namespace Frameboise.Editor
                     _controller.ChangeStyle(style => style.WithSize(Math.Round(SizeSlider.Value)), "size");
                 }
             };
+            CornerSlider.Maximum = ToolStyle.MaxRadius;
+            CornerSlider.ValueChanged += (s, e) =>
+            {
+                if (!_loading)
+                {
+                    _controller.ChangeStyle(style => style.WithRadius(Math.Round(CornerSlider.Value)), "radius");
+                }
+            };
             NextStep.TextChanged += (s, e) =>
             {
                 if (!_loading && int.TryParse(NextStep.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int next) && next > 0)
@@ -397,6 +405,7 @@ namespace Frameboise.Editor
             Show(ArrowGroup, kind == ToolKind.Arrow);
             Show(FontGroup, kind == ToolKind.Text);
             Show(SizeGroup, ToolStyle.HasSize(kind));
+            Show(CornerGroup, kind == ToolKind.Rectangle);
             Show(StepGroup, kind == ToolKind.Step);
             Show(CropGroup, kind == ToolKind.Crop);
             Show(CropReset, state.IsCropped || (_controller.CropDraft.HasValue && _controller.CropDraft.Value != state.Whole.ToRect()));
@@ -427,6 +436,8 @@ namespace Frameboise.Editor
                 SizeValue.Text = Math.Round(style.Size).ToString(CultureInfo.CurrentCulture) + " px";
                 SizeLabel.Text = Strings.Get(kind == ToolKind.Blur ? "Option.Intensity" : kind == ToolKind.Text || kind == ToolKind.Step ? "Option.Size" : "Option.Thickness");
             }
+            CornerSlider.Value = style.Radius;
+            CornerValue.Text = Math.Round(style.Radius).ToString(CultureInfo.CurrentCulture) + " px";
             string next = state.NextStep.ToString(CultureInfo.InvariantCulture);
             if (NextStep.Text != next && !NextStep.IsKeyboardFocused)
             {

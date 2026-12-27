@@ -7,11 +7,9 @@ using Frameboise.Core;
 
 namespace Frameboise.Editor.Elements
 {
-    /// <summary>A pencil line: raw points while drawing, simplified and smoothed on release.</summary>
+    /// <summary>A pencil line: a curve through its points. <see cref="Smooth"/> makes one from what the hand drew.</summary>
     public sealed class StrokeElement : Element
     {
-        public const double SimplifyTolerance = 0.75;
-
         private readonly Point[] _points;
         private readonly Geometry _geometry;
         private readonly Pen _pen;
@@ -34,8 +32,10 @@ namespace Frameboise.Editor.Elements
 
         public override IReadOnlyList<Handle> Handles => BoxHandles(Box);
 
-        /// <summary>What the finished drag becomes.</summary>
-        public StrokeElement Simplified() => new StrokeElement(Simplify(_points, SimplifyTolerance), Style, Id);
+        /// <param name="raw">Every position of the pointer.</param>
+        /// <param name="unit">One device-independent pixel of the screen, in image pixels.</param>
+        public static StrokeElement Smooth(IReadOnlyList<Point> raw, double unit, ToolStyle style, int id = 0) =>
+            new StrokeElement(StrokeSmoother.Smooth(raw, unit), style, id);
 
         public override void Draw(DrawingContext dc) => dc.DrawGeometry(null, _pen, _geometry);
 
@@ -83,49 +83,6 @@ namespace Frameboise.Editor.Elements
             }
             geometry.Freeze();
             return geometry;
-        }
-
-        /// <summary>Ramer-Douglas-Peucker, without recursion: long strokes have thousands of points.</summary>
-        internal static IReadOnlyList<Point> Simplify(IReadOnlyList<Point> points, double tolerance)
-        {
-            if (points.Count < 3)
-            {
-                return points;
-            }
-            var keep = new bool[points.Count];
-            keep[0] = keep[points.Count - 1] = true;
-            var ranges = new Stack<KeyValuePair<int, int>>();
-            ranges.Push(new KeyValuePair<int, int>(0, points.Count - 1));
-            while (ranges.Count > 0)
-            {
-                KeyValuePair<int, int> range = ranges.Pop();
-                double farthest = 0;
-                int index = -1;
-                for (int i = range.Key + 1; i < range.Value; i++)
-                {
-                    double distance = SegmentDistance(points[i], points[range.Key], points[range.Value]);
-                    if (distance > farthest)
-                    {
-                        farthest = distance;
-                        index = i;
-                    }
-                }
-                if (farthest > tolerance)
-                {
-                    keep[index] = true;
-                    ranges.Push(new KeyValuePair<int, int>(range.Key, index));
-                    ranges.Push(new KeyValuePair<int, int>(index, range.Value));
-                }
-            }
-            return points.Where((p, i) => keep[i]).ToArray();
-        }
-
-        internal static double SegmentDistance(Point p, Point a, Point b)
-        {
-            Vector ab = b - a;
-            double length = ab.LengthSquared;
-            double t = length <= 0 ? 0 : Math.Max(0, Math.Min(1, (p - a) * ab / length));
-            return (p - (a + ab * t)).Length;
         }
     }
 }

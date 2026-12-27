@@ -43,6 +43,7 @@
     <Geometry x:Key="Icon.Strikethrough" po:Freeze="True">M16.5,8 A4,3.4 0 0 0 12.4,5 H11.4 A3.6,3.4 0 0 0 8.4,10 M7.4,16 A4.2,3.4 0 0 0 11.6,19 H12.6 A3.6,3.4 0 0 0 15.8,14 M4.5,12 H19.5</Geometry>
 
     <!-- Line and arrow styles -->
+    <Geometry x:Key="Icon.Corners" po:Freeze="True">M5,19 V13 A8,8 0 0 1 13,5 H19</Geometry>
     <Geometry x:Key="Icon.Line.Solid" po:Freeze="True">M4,12 H20</Geometry>
     <Geometry x:Key="Icon.Line.Dashed" po:Freeze="True">M3,12 H7.2 M10,12 H14 M16.8,12 H21</Geometry>
     <Geometry x:Key="Icon.Line.Dotted" po:Freeze="True">M4,12 H4.01 M9.33,12 H9.34 M14.66,12 H14.67 M20,12 H20.01</Geometry>

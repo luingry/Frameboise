@@ -56,6 +56,10 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R27. (2026-12-26) At most 50 MB of memory while running, as Task Manager shows it. What has not been used for two minutes is let go, and opening must stay imperceptible.
 - R28. (2026-12-26) Light text recognition: copy the text of a screenshot, or of the area being chosen.
 - R29. (2026-12-26) A new screenshot appears with a fade of about 300 ms and a shadow around it, as if it came off the screen.
+- R30. (2026-12-26) The pencil smooths strongly: no staircase, no tremor, no ripples along the line.
+- R31. (2026-12-26) A rectangle has a corner radius.
+- R32. (2026-12-26) A step's tip begins as wide as its circle.
+- R33. (2026-12-26) A right click with the editor open closes it and discards the capture, without asking.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -206,6 +210,8 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 **Window.** Borderless and transparent, over every monitor the area touches, showing only the cut-out area, in the same place and at 100%. The picker stays up until the editor's first frame is painted, so nothing blinks. That frame is what the picker showed; then, in 300 ms (`Motion.Lift`), the frozen screen around the area fades out while the shadow and the handles fade in. The area's own pixels do not fade: they are already in view, and it would blink. A scrolling screenshot opens somewhere else, so all of it fades in. The base image is all of those monitors and the area is its crop, so it can be moved or enlarged later. It stays on top of other applications, except when it covers at least 90% of a monitor, a question is open or a full-screen game is in front; then it goes right behind, with the edits kept. One editor at a time: a new capture closes it, or asks when there are edits.
 
+**Discarding (R33).** A right click anywhere in the editor, its controls and the open question included, closes it with no question and nothing copied. It acts on release, and only if the button was also pressed there: closing on the press would send the release to the application below, which would open its menu. During a drag with another button it is ignored.
+
 **State.** `EditorState` is immutable: base image, crop rectangle, ordered list of elements. An edit creates a new state; undo and redo are a stack of states. The base image is never modified, so every edit stays reversible, crop and blur included.
 
 **Rendering.** One `EditorCanvas` with a `DrawingVisual` per element; only the changed one redraws. Zoom and pan are a transform. Nearest-neighbor at 100% and above, high quality below.
@@ -216,8 +222,8 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 |---|---|---|---|
 | Select | V | Options of the selected element; with none selected, a drag moves the picture and its edges crop it | Scrolls the view when it does not fit |
 | Pencil | P | Color, thickness | Thickness (1 to 40 px) |
-| Rectangle | R | Outline style, thickness, color, background or none | Thickness (1 to 40 px) |
-| Ellipse | E | Same as rectangle; Shift locks a circle | Thickness (1 to 40 px) |
+| Rectangle | R | Outline style, thickness, corner radius (0 to 100 px), color, background or none | Thickness (1 to 40 px) |
+| Ellipse | E | Same as rectangle, without the radius; Shift locks a circle | Thickness (1 to 40 px) |
 | Arrow | A | Style (Frameboise, classic, dashed, dotted), color, thickness | Thickness (2 to 40 px) |
 | Step | S | Color, size, next number | Circle (20 to 120 px) |
 | Text | T | Family, size, bold, italic, underline, strikethrough, color | Size (8 to 200) |
@@ -240,7 +246,9 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 - With an element selected, toolbar options and the wheel change that element.
 - Delete removes; Ctrl + D duplicates; Ctrl + `[` and `]` change the order.
 
-**Pencil.** Collect raw points, simplify on release (Ramer-Douglas-Peucker, 0.75 px) and smooth with Catmull-Rom converted to Bezier.
+**Pencil.** `StrokeSmoother` runs while drawing, so the release changes nothing. The raw points become evenly spaced samples of a centripetal Catmull-Rom curve, averaged along the line at four strengths (3 to 22 px of the screen, whatever the zoom). Each stretch takes the strongest average that keeps it within 2 to 4 px of the lightest one: long lines lose the tremor, small letters keep their shape and corners are only slightly rounded. The ends stay where the pointer was. The result, evenly spaced, is drawn as Catmull-Rom converted to Bezier.
+
+**Rectangle corners.** The radius is that of the outline's center line, limited to half the shorter side. It stays the same when the rectangle is resized.
 
 **Frameboise arrow.** One closed, filled shape, not a line with a triangle:
 
@@ -252,7 +260,7 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 The classic style is a straight shaft with a plain triangular head. Dashed and dotted use the classic shape, with the head always solid.
 
-**Step.** A click places a circle with the next number. Dragging out of the circle while placing it, or later from its handle, pulls a tapered tip to any point; dragging back inside removes it. Digit color is black or white by contrast. Deleting a step renumbers the ones after it.
+**Step.** A click places a circle with the next number. Dragging out of the circle while placing it, or later from its handle, pulls a tapered tip to any point, along the circle's own tangents, so it begins as wide as the circle; dragging back inside removes it. Digit color is black or white by contrast. Deleting a step renumbers the ones after it.
 
 **Blur.** Applied on release, to whatever is below it in the stack, off the UI thread: downscale, three box-blur passes, edge clamping. Latest request wins while moving or using the wheel. The minimum intensity scales with the area so that blurred text cannot be read back at low settings.
 

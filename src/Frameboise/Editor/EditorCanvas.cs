@@ -23,7 +23,7 @@ namespace Frameboise.Editor
     {
         public const double MinZoom = 0.1;
         public const double MaxZoom = 16;
-        private const double HitTolerance = 5; // DIPs
+        private const double HitTolerance = EditorController.HitTolerance;
         internal const double ClickThreshold = 3;
 
         private readonly EditorController _controller;

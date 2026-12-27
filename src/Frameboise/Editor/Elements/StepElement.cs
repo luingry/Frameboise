@@ -88,26 +88,33 @@ namespace Frameboise.Editor.Elements
 
         private Geometry Shape()
         {
-            Geometry circle = new EllipseGeometry(Center, Radius, Radius);
-            if (Tip.HasValue)
+            Geometry shape;
+            if (!Tip.HasValue)
             {
-                // Two tangents from the tip's point to a slightly smaller circle: it narrows smoothly.
+                shape = new EllipseGeometry(Center, Radius, Radius);
+            }
+            else
+            {
+                // The two tangents from the tip to the circle, and the far side of the circle: the tip begins as wide
+                // as the circle, with no shoulder where they meet.
                 Vector d = Tip.Value - Center;
-                double distance = d.Length, r = Radius * 0.8;
+                double distance = d.Length, r = Radius;
                 d.Normalize();
                 var n = new Vector(-d.Y, d.X);
                 double along = r * r / distance, across = r * Math.Sqrt(Math.Max(0, 1 - r * r / (distance * distance)));
-                var taper = new StreamGeometry();
-                using (StreamGeometryContext c = taper.Open())
+                Point one = Center + d * along + n * across, other = Center + d * along - n * across;
+                var drop = new StreamGeometry();
+                using (StreamGeometryContext c = drop.Open())
                 {
-                    c.BeginFigure(Center + d * along + n * across, true, true);
+                    c.BeginFigure(one, true, true);
                     c.LineTo(Tip.Value, true, true);
-                    c.LineTo(Center + d * along - n * across, true, true);
+                    c.LineTo(other, true, true);
+                    c.ArcTo(one, new Size(r, r), 0, true, SweepDirection.Counterclockwise, true, true);
                 }
-                circle = Geometry.Combine(circle, taper, GeometryCombineMode.Union, null, 0.02, ToleranceType.Absolute);
+                shape = drop;
             }
-            circle.Freeze();
-            return circle;
+            shape.Freeze();
+            return shape;
         }
     }
 }

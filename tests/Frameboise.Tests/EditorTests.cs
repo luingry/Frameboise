@@ -34,7 +34,8 @@ namespace Frameboise.Tests
             ["Editor: Shift and Alt constrain shapes"] = Constraints,
             ["Elements: arrows have no gap at any bend"] = Arrows,
             ["Elements: handles move what they say"] = Handles,
-            ["Elements: pencil keeps its shape with fewer points"] = Pencil,
+            ["Elements: the pencil loses the tremor and keeps the shape"] = Pencil,
+            ["Elements: rounded rectangles, and tips as wide as their step"] = Outlines,
             ["Blur: hides text, stays inside its area, removable"] = Blur,
             ["Blur: a flat area stays flat and large radii are fast"] = BlurFilterWorks,
             ["Export: what is exported is what is shown"] = Export,
@@ -459,14 +460,91 @@ namespace Frameboise.Tests
 
         private static void Pencil()
         {
-            Point[] points = Enumerable.Range(0, 600).Select(i => new Point(100 + i / 2.0, 200 + 60 * Math.Sin(i / 40.0))).ToArray();
-            var stroke = new StrokeElement(points, ToolStyle.DefaultFor(ToolKind.Pencil));
-            StrokeElement simple = stroke.Simplified();
-            Check(simple.Points.Count < points.Length / 8, simple.Points.Count + " points");
-            foreach (Point p in points)
+            var random = new Random(3);
+            Point Shaken(Point p) => new Point(Math.Round(p.X + random.NextDouble() * 2 - 1), Math.Round(p.Y + random.NextDouble() * 2 - 1));
+            IReadOnlyList<Point> Line(IEnumerable<Point> raw, double unit = 1) => StrokeElement.Smooth(raw.ToArray(), unit, ToolStyle.DefaultFor(ToolKind.Pencil)).Points;
+            // The sharpest turn between two pieces of the line, in degrees.
+            double Turn(IReadOnlyList<Point> line) => Enumerable.Range(1, line.Count - 2).Max(i => Math.Abs(Vector.AngleBetween(line[i] - line[i - 1], line[i + 1] - line[i])));
+
+            foreach (double pace in new[] { 1.0, 3, 12 })
             {
-                double distance = Enumerable.Range(1, simple.Points.Count - 1).Min(i => StrokeElement.SegmentDistance(p, simple.Points[i - 1], simple.Points[i]));
-                Check(distance <= StrokeElement.SimplifyTolerance + 0.001, "strayed by " + distance);
+                Point[] raw = Enumerable.Range(0, (int)(500 / pace)).Select(i => Shaken(new Point(100 + i * pace, 200 + i * pace / 9))).ToArray();
+                IReadOnlyList<Point> line = Line(raw);
+                Check(Turn(line) < 3, "straight, every " + pace + " px: turns by " + Turn(line));
+                Equal(raw[0], line[0], "starts where the pointer did");
+                Equal(raw[raw.Length - 1], line[line.Count - 1], "and ends there");
+
+                raw = Enumerable.Range(0, (int)(440 / pace)).Select(i => Shaken(new Point(300 + 70 * Math.Cos(i * pace / 70), 300 + 70 * Math.Sin(i * pace / 70)))).ToArray();
+                line = Line(raw);
+                double off = line.Max(p => Math.Abs((p - new Point(300, 300)).Length - 70));
+                Check(off < 2.5, "circle, every " + pace + " px: off by " + off);
+                Check(Turn(line) < 9, "circle, every " + pace + " px: turns by " + Turn(line));
+            }
+
+            // Writing: loops of 8 px keep their height.
+            IReadOnlyList<Point> loops = Line(Enumerable.Range(0, 300).Select(i => new Point(100 + i * 0.3 + 8 * Math.Sin(i / 6.0), 100 - 8 * Math.Cos(i / 6.0))));
+            double height = loops.Max(p => p.Y) - loops.Min(p => p.Y);
+            Check(height > 14, "loops 16 px tall stay " + height);
+            // A corner is rounded by less than the pencil is wide by default, plus the tremor allowed.
+            IReadOnlyList<Point> corner = Line(Enumerable.Range(0, 200).Select(i => i < 100 ? new Point(100 + i, 100) : new Point(200, i)));
+            double missed = corner.Min(p => (p - new Point(200, 100)).Length);
+            Check(missed < 5, "corner missed by " + missed);
+            // Zoomed in, the same movement of the hand is smaller on the picture and smoothed alike.
+            Point[] hand = Enumerable.Range(0, 200).Select(i => Shaken(new Point(i * 2, 40 * Math.Sin(i / 20.0)))).ToArray();
+            IReadOnlyList<Point> whole = Line(hand), close = Line(hand.Select(p => new Point(p.X / 4, p.Y / 4)), 0.25);
+            Equal(whole.Count, close.Count, "same points at any zoom");
+            Check(whole.Zip(close, (a, b) => (a - new Point(b.X * 4, b.Y * 4)).Length).Max() < 0.01, "same line at any zoom");
+            // Degenerate drags.
+            Equal(1, Line(new[] { new Point(5, 5), new Point(5, 5), new Point(5, 5) }).Count, "a dot");
+            Equal(2, Line(new[] { new Point(5, 5), new Point(9, 5) }).Count, "two points");
+            Check(Line(new[] { new Point(5, 5), new Point(6, 5), new Point(5, 5) }).All(p => !double.IsNaN(p.X + p.Y)), "there and back");
+
+            // What is seen while drawing is what stays.
+            EditorController c = New();
+            c.SetTool(ToolKind.Pencil);
+            c.PointerDown(hand[0] + new Vector(50, 100), ModifierKeys.None, 6, 4);
+            foreach (Point p in hand.Skip(1))
+            {
+                c.PointerMove(p + new Vector(50, 100), ModifierKeys.None, 3);
+            }
+            IReadOnlyList<Point> draft = ((StrokeElement)c.Draft).Points;
+            c.PointerUp();
+            Check(((StrokeElement)c.State.Elements[0]).Points.SequenceEqual(draft), "the release changes nothing");
+
+            Point[] scribble = Enumerable.Range(0, 20000).Select(i => new Point(400 + 300 * Math.Sin(i / 31.0), 300 + 200 * Math.Sin(i / 47.0))).ToArray();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Line(scribble);
+            Check(watch.ElapsedMilliseconds < 250, "a very long scribble takes " + watch.ElapsedMilliseconds + " ms");
+        }
+
+        private static void Outlines()
+        {
+            ToolStyle solid = ToolStyle.DefaultFor(ToolKind.Rectangle).WithFill("#FFFFCC00").WithSize(2);
+            var area = new Rect(100, 100, 200, 100);
+            var square = new ShapeElement(ToolKind.Rectangle, area, solid);
+            var rounded = new ShapeElement(ToolKind.Rectangle, area, solid.WithRadius(30));
+            Check(square.Hit(new Point(101, 101), 0, false) && !rounded.Hit(new Point(101, 101), 0, false), "nothing in a rounded corner");
+            Check(rounded.Hit(new Point(110, 110), 0, false) && rounded.Hit(new Point(200, 101), 0, false), "the rest is there");
+            var open = new ShapeElement(ToolKind.Rectangle, area, solid.WithFill(null).WithRadius(30));
+            Check(open.Hit(new Point(109, 109), 1, false) && !open.Hit(new Point(120, 120), 1, false), "the outline follows the corner");
+            Equal(area, rounded.Box, "same box");
+            var pill = new ShapeElement(ToolKind.Rectangle, new Rect(0, 0, 60, 20), solid.WithRadius(100));
+            Check(pill.Hit(new Point(1, 10), 0, false) && pill.Hit(new Point(30, 1), 0, false) && !pill.Hit(new Point(2, 2), 0, false), "a small box becomes a pill");
+            Equal(0.0, ToolStyle.DefaultFor(ToolKind.Rectangle).Radius, "square by default");
+            Equal(ToolStyle.MaxRadius, solid.WithRadius(5000).Normalized(ToolKind.Rectangle).Radius, "repaired when read");
+
+            foreach (double angle in new[] { 0.0, 0.7, 2, 3.1, 4.5 })
+            {
+                var along = new Vector(Math.Cos(angle), Math.Sin(angle));
+                var across = new Vector(-along.Y, along.X);
+                var center = new Point(300, 300);
+                var step = new StepElement(center, 1, center + along * 400, ToolStyle.DefaultFor(ToolKind.Step).WithSize(40));
+                Check(step.Hit(center - along * 19.5, 0, false) && !step.Hit(center - along * 21, 0, false), "round behind");
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Check(step.Hit(center + along * 20 + across * 18.5 * side, 0, false), "as wide as the circle where it begins");
+                    Check(step.Hit(center + along * 200 + across * 9.5 * side, 0, false) && !step.Hit(center + along * 200 + across * 11 * side, 0, false), "half as wide halfway");
+                }
             }
         }
 

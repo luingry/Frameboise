@@ -51,6 +51,11 @@
                             <Slider x:Name="SizeSlider" Width="104" Focusable="False" VerticalAlignment="Center" AutomationProperties.Name="{fb:Loc Option.Size}" />
                             <TextBlock x:Name="SizeValue" Style="{StaticResource Text.BodyStrong}" Width="46" VerticalAlignment="Center" Margin="8,0,0,0" />
                         </StackPanel>
+                        <StackPanel x:Name="CornerGroup" Orientation="Horizontal" Margin="8,0,0,0" ToolTip="{fb:Loc Option.Corners}">
+                            <fb:IconView Icon="Icon.Corners" Width="18" Height="18" Foreground="{StaticResource Brush.Text.Secondary}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <Slider x:Name="CornerSlider" Width="72" Focusable="False" VerticalAlignment="Center" AutomationProperties.Name="{fb:Loc Option.Corners}" />
+                            <TextBlock x:Name="CornerValue" Style="{StaticResource Text.BodyStrong}" Width="46" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
                         <StackPanel x:Name="StepGroup" Orientation="Horizontal" Margin="8,0,0,0">
                             <TextBlock Text="{fb:Loc Option.NextStep}" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <TextBox x:Name="NextStep" Width="52" MaxLength="3" HorizontalContentAlignment="Center" Padding="4,0" VerticalAlignment="Center" AutomationProperties.Name="{fb:Loc Option.NextStep}" />

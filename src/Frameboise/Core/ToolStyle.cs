@@ -45,6 +45,9 @@ namespace Frameboise.Core
         /// <summary>Content color of a new annotation (user content, not interface).</summary>
         public const string DefaultColor = "#FFFF3B30";
 
+        /// <summary>Largest corner radius of a rectangle, in image pixels.</summary>
+        public const double MaxRadius = 100;
+
         private ToolStyle()
         {
         }
@@ -59,6 +62,9 @@ namespace Frameboise.Core
         [DataMember] public double Size { get; private set; }
 
         [DataMember] public LineStyle Line { get; private set; }
+
+        /// <summary>Corner radius of a rectangle, in image pixels; 0 is square.</summary>
+        [DataMember] public double Radius { get; private set; }
 
         [DataMember] public ArrowStyle Arrow { get; private set; }
 
@@ -144,6 +150,8 @@ namespace Frameboise.Core
 
         public ToolStyle WithLine(LineStyle line) => Change(s => s.Line = line);
 
+        public ToolStyle WithRadius(double radius) => Change(s => s.Radius = radius);
+
         public ToolStyle WithArrow(ArrowStyle arrow) => Change(s => s.Arrow = arrow);
 
         public ToolStyle WithFont(string family) => Change(s => s.FontFamily = family);
@@ -168,6 +176,7 @@ namespace Frameboise.Core
                 s.Fill = TryParse(s.Fill, out _) ? s.Fill : null;
                 s.Size = double.IsNaN(s.Size) || s.Size <= 0 ? fallback.Size : Math.Max(min, Math.Min(max, s.Size));
                 s.Line = Enum.IsDefined(typeof(LineStyle), s.Line) ? s.Line : LineStyle.Solid;
+                s.Radius = double.IsNaN(s.Radius) ? 0 : Math.Max(0, Math.Min(MaxRadius, s.Radius));
                 s.Arrow = Enum.IsDefined(typeof(ArrowStyle), s.Arrow) ? s.Arrow : ArrowStyle.Frameboise;
                 s.FontFamily = string.IsNullOrWhiteSpace(s.FontFamily) ? fallback.FontFamily : s.FontFamily;
             });

@@ -14,6 +14,9 @@ namespace Frameboise.Editor
     /// </summary>
     public sealed class EditorController
     {
+        /// <summary>Distance at which the canvas hits an element, in device-independent pixels.</summary>
+        internal const double HitTolerance = 5;
+
         private readonly ToolStyle[] _styles;
         private readonly EditorHistory _history;
         private Gesture _gesture;
@@ -23,6 +26,7 @@ namespace Frameboise.Editor
         private Element _original;   // the element as it was when the gesture began
         private HandleKind _handle;
         private List<Point> _stroke;
+        private double _unit = 1;    // one screen pixel of the hand, in image pixels
         private Rect _cropStart;
         private bool _framing;       // the frame is being dragged without the crop tool
         private bool _framed;        // and it really moved
@@ -155,6 +159,7 @@ namespace Frameboise.Editor
             CancelGesture();
             _history.EndSeries();
             _press = _last = p;
+            _unit = tolerance / HitTolerance;
             if (Tool == ToolKind.Crop)
             {
                 CropDown(p, handleReach);
@@ -380,7 +385,7 @@ namespace Frameboise.Editor
                     {
                         _stroke.Add(p);
                     }
-                    return new StrokeElement(_stroke, style, id);
+                    return StrokeElement.Smooth(_stroke, _unit, style, id);
                 case ToolKind.Arrow:
                     Point end = shift ? ArrowElement.Snap(_press, p) : p;
                     return new ArrowElement(_press, end, ArrowElement.BowFor(style.Arrow, _press, end), style, id);
@@ -398,11 +403,7 @@ namespace Frameboise.Editor
             Element drawn = Draft;
             Draft = null;
             _stroke = null;
-            if (drawn is StrokeElement stroke)
-            {
-                drawn = stroke.Simplified();
-            }
-            else if (drawn is BlurElement && !drawn.PaintedBounds.IntersectsWith(State.Crop.ToRect()))
+            if (drawn is BlurElement && !drawn.PaintedBounds.IntersectsWith(State.Crop.ToRect()))
             {
                 drawn = null;
             }

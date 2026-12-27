@@ -73,6 +73,7 @@ namespace Frameboise.Editor
         private bool _inDialog;
         private bool _saving;
         private bool _reading;
+        private bool _rightDown;     // the right button went down here
         private readonly Engine _engine;
 
         /// <param name="clipboardOwner">A window that outlives this one, so the copied image survives closing.</param>
@@ -184,6 +185,30 @@ namespace Frameboise.Editor
                 _controller.ModifiersChanged(Keyboard.Modifiers);
             }
             base.OnPreviewKeyUp(e);
+        }
+
+        protected override void OnPreviewMouseRightButtonDown(MouseButtonEventArgs e)
+        {
+            // In the middle of a drag it is a slip of the finger, not a decision.
+            _rightDown = e.LeftButton == MouseButtonState.Released && e.MiddleButton == MouseButtonState.Released;
+            e.Handled = true;
+            base.OnPreviewMouseRightButtonDown(e);
+        }
+
+        /// <summary>
+        /// A right click anywhere discards the capture, edits included and without asking. On release: closing on the
+        /// press would leave the release to the application below, which would open its menu.
+        /// </summary>
+        protected override void OnPreviewMouseRightButtonUp(MouseButtonEventArgs e)
+        {
+            bool click = _rightDown;
+            _rightDown = false;
+            e.Handled = true;
+            base.OnPreviewMouseRightButtonUp(e);
+            if (click)
+            {
+                CloseNow();
+            }
         }
 
         protected override void OnActivated(EventArgs e)

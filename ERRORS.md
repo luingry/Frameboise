@@ -119,6 +119,13 @@
 - **Fix:** the tests accept exactly that error, only when `GITHUB_ACTIONS` is set, and test discarding with a GIF there. The README says that MP4 needs a graphics card.
 - **Prevention:** the MP4 path is only tested locally: run `scripts/build.ps1` before a release.
 
+## 2026-12-26: the pencil's line stays jagged and gets ripples
+
+- **Symptom:** the staircase of whole pixels survived the release, and odd bumps appeared along the line.
+- **Cause:** nothing averaged the points. Ramer-Douglas-Peucker at 0.75 px keeps the extremes of a jagged line, which are the noise itself, and leaves points at very uneven distances; a uniform Catmull-Rom curve overshoots between those.
+- **Fix:** `StrokeSmoother`: even spacing first, then averages along the line, the strongest that respects the shape.
+- **Prevention:** the pencil's test measures the turns of a shaken line, a circle, small loops and a corner; `sheet-pencil.png` shows raw and smoothed side by side.
+
 ## CI: `Tests failed.` although every test passed (exit code 0xC000000D)
 
 - **Seen in:** Tamarillo, 2026-10-19. Not yet seen here; the workflow already has the fix.
