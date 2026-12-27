@@ -5,12 +5,13 @@ use crate::audio::AudioTrack;
 use crate::clock::SECOND;
 use crate::control::Control;
 use crate::convert::Converter;
-use crate::encode::{self, Candidate, Config, Encoder, Event, Shared};
+use crate::encode::{self, Candidate, Config, Encoder, Event, Packet, Shared};
 use crate::governor::Governor;
 use crate::gpu::Gpu;
 use crate::ipc::{self, EngineError, OsContext, Result};
 use crate::mp4::{self, AudioFormat, Muxer, Summary, VideoFormat};
 use crate::nal::{self, ParameterSets};
+use crate::nvenc;
 use std::collections::VecDeque;
 use std::fs::File;
 use std::sync::atomic::Ordering;
@@ -20,6 +21,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 
@@ -33,11 +35,25 @@ const POOL: u32 = 6;
 /// but short enough to seek.
 const KEY_INTERVAL: i64 = 5 * SECOND;
 
+/// While little changes, a key frame would be most of the file: then it waits until the
+/// frames since the last one took `KEY_SHARE` times its size, or for `KEY_LATEST`. Frames
+/// that small decode fast enough to seek across.
+const KEY_SHARE: usize = 8;
+const KEY_LATEST: i64 = 15 * SECOND;
+
 /// How long to wait for the encoder to hand over its last frames.
 const DRAIN: Duration = Duration::from_secs(3);
 
+/// A converted picture on its way to the encoder.
+pub enum Frame {
+    /// For Media Foundation. Goes back to its pool by itself.
+    Sample(Shared<IMFSample>),
+    /// For NVIDIA's interface: which of the textures.
+    Slot(usize),
+}
+
 pub enum Message {
-    Frame(Shared<IMFSample>, i64),
+    Frame(Frame, i64),
     Encoder(Event),
     /// One AAC frame.
     Audio(Vec<u8>),
@@ -56,7 +72,8 @@ pub struct Options {
     pub software: bool,
 }
 
-/// The constant-quality value of each setting, 0 to 100. 55 is the lowest that reached a
+/// The constant-quality value of each setting, 0 to 100, as Media Foundation takes it;
+/// `quantizer` has what NVIDIA's own interface gets. 55 is the lowest that reached a
 /// mean VMAF of 95 and a 1st percentile of 90 on the clips that look like real use, with
 /// NVIDIA's encoder and both codecs. Only a full-screen fractal falls a little short of
 /// it, and holding everything to that one cost a third more. High is for looking closely:
@@ -69,11 +86,16 @@ fn level(quality: Quality) -> u32 {
     }
 }
 
+enum Pool {
+    Samples(IMFVideoSampleAllocatorEx),
+    Slots { textures: Vec<ID3D11Texture2D>, free: Receiver<usize> },
+}
+
 pub struct VideoSink {
     pub encoder: String,
     pub hardware: bool,
     pub fps: u32,
-    allocator: IMFVideoSampleAllocatorEx,
+    pool: Pool,
     converter: Converter,
     sender: Sender<Message>,
     thread: Option<JoinHandle<(Option<File>, Option<Summary>)>>,
@@ -84,13 +106,26 @@ impl VideoSink {
     pub fn new(gpu: &Gpu, options: &Options, file: File, control: &Arc<Control>, audio: Option<AudioTrack>) -> Result<VideoSink> {
         let manager = encode::device_manager(gpu)?;
         let (sender, receiver) = channel();
-        let (encoder, fps, governor) = open_encoder(gpu, &manager, options, &sender)?;
-        let allocator = allocator(&manager, options.width, options.height)?;
+        let (engine, pool, fps, governor) = match open_native(gpu, options) {
+            Ok((engine, pool, governor)) => (engine, pool, options.fps, governor),
+            Err(reason) => {
+                if std::env::var_os("FRAMEBOISE_TRACE").is_some() {
+                    eprintln!("without NVIDIA's interface: {}", reason.message);
+                }
+                let (encoder, fps, governor) = open_encoder(gpu, &manager, options, &sender)?;
+                let pool = Pool::Samples(allocator(&manager, options.width, options.height)?);
+                (Engine::Media(Shared(encoder)), pool, fps, governor)
+            }
+        };
         let converter = Converter::new(gpu, options.width, options.height, fps)?;
 
-        let (name, hardware) = (encoder.name.clone(), encoder.hardware);
+        let (name, hardware, codec) = match &engine {
+            Engine::Media(e) => (e.0.name.clone(), e.0.hardware, e.0.codec),
+            Engine::Native(n) => (n.name.into(), true, n.codec),
+        };
         let mut worker = Worker {
-            encoder: Shared(encoder),
+            engine,
+            codec,
             governor,
             size: (options.width as u32, options.height as u32),
             control: control.clone(),
@@ -100,6 +135,8 @@ impl VideoSink {
             unclaimed: Vec::new(),
             bias: None,
             last_key: None,
+            key_size: 0,
+            since_key: 0,
             sets: ParameterSets::default(),
             audio_format: audio.as_ref().map(|a| a.format()),
             audio_early: Vec::new(),
@@ -121,12 +158,21 @@ impl VideoSink {
                 worker.close(end)
             })
             .map_err(|e| EngineError::new(FAIL, format!("starting a thread: {e}")))?;
-        Ok(VideoSink { encoder: name, hardware, fps, allocator, converter, sender, thread: Some(thread), interval: SECOND / fps as i64 })
+        Ok(VideoSink { encoder: name, hardware, fps, pool, converter, sender, thread: Some(thread), interval: SECOND / fps as i64 })
     }
 
     /// Hands a frame to the encoder. `false` means it was dropped.
     pub fn submit(&mut self, frame: &ID3D11Texture2D, time: i64) -> Result<bool> {
-        let sample = match unsafe { self.allocator.AllocateSample() } {
+        let allocator = match &mut self.pool {
+            Pool::Samples(allocator) => allocator,
+            Pool::Slots { textures, free } => {
+                let Ok(slot) = free.try_recv() else { return Ok(false) };
+                self.converter.convert(frame, &textures[slot], 0)?;
+                let _ = self.sender.send(Message::Frame(Frame::Slot(slot), time));
+                return Ok(true);
+            }
+        };
+        let sample = match unsafe { allocator.AllocateSample() } {
             Ok(s) => s,
             Err(e) if e.code() == MF_E_SAMPLEALLOCATOR_EMPTY => return Ok(false),
             Err(e) => return Err(EngineError::os(FAIL, "taking a texture from the pool", &e)),
@@ -146,7 +192,7 @@ impl VideoSink {
             sample.SetSampleDuration(self.interval).ctx(FAIL, "stamping a frame")?;
         }
         // The thread only goes away after a failure, which `control` already holds.
-        let _ = self.sender.send(Message::Frame(Shared(sample), time));
+        let _ = self.sender.send(Message::Frame(Frame::Sample(Shared(sample)), time));
         Ok(true)
     }
 
@@ -183,9 +229,7 @@ fn open_encoder(gpu: &Gpu, manager: &IMFDXGIDeviceManager, o: &Options, sender: 
     let mut reason = String::from("no encoder found");
     for c in &choices {
         let fps = if c.hardware { o.fps } else { o.fps.min(30) };
-        // Room for busy scenes, about 60 Mbit/s for 1080p60, without letting noise
-        // produce a file that players cannot keep up with.
-        let peak = (o.width as u64 * o.height as u64 * fps as u64 / 2).clamp(6_000_000, 160_000_000) as u32;
+        let peak = peak(o, fps);
         let config = Config {
             width: o.width,
             height: o.height,
@@ -211,6 +255,128 @@ fn open_encoder(gpu: &Gpu, manager: &IMFDXGIDeviceManager, o: &Options, sender: 
         }
     }
     Err(EngineError::new(FAIL, reason))
+}
+
+/// NVIDIA's own interface, with its textures.
+fn open_native(gpu: &Gpu, o: &Options) -> Result<(Engine, Pool, Governor)> {
+    if o.software {
+        return Err(EngineError::new(FAIL, "not asked for"));
+    }
+    let level = o.level.unwrap_or_else(|| level(o.quality));
+    let bind = D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER;
+    let textures = (0..nvenc::SLOTS)
+        .map(|_| gpu.texture(o.width, o.height, DXGI_FORMAT_NV12, bind, D3D11_USAGE_DEFAULT, None))
+        .collect::<Result<Vec<_>>>()?;
+    let qp = quantizer(level);
+    let options = nvenc::Options { codec: o.codec, width: o.width, height: o.height, fps: o.fps, qp };
+    let encoder = nvenc::Encoder::open(gpu, &textures, options)?;
+    let (give_back, free) = channel();
+    (0..textures.len()).for_each(|i| {
+        let _ = give_back.send(i);
+    });
+    let name = if o.codec == Codec::H264 { "NVIDIA H.264" } else { "NVIDIA HEVC" };
+    let native = Native { name, codec: o.codec, encoder, give_back, qp, shift: 0, key: false };
+    let governor = Governor::new(level, crate::video::level(Quality::Balanced), peak(o, o.fps));
+    Ok((Engine::Native(native), Pool::Slots { textures, free }, governor))
+}
+
+/// The QP for a quality value: 32 for Balanced and 21 for High. Media Foundation makes 29
+/// and 19 of them on the same chip. The files are about 47% and 35% smaller; still areas
+/// look the same or better, and what moves loses less than can be told apart in motion.
+fn quantizer(level: u32) -> u32 {
+    (32.0 - (level as f32 - 55.0) * 11.0 / 35.0).round().clamp(1.0, 51.0) as u32
+}
+
+/// Room for busy scenes, about 60 Mbit/s for 1080p60, without letting noise produce a file
+/// that players cannot keep up with.
+fn peak(o: &Options, fps: u32) -> u32 {
+    (o.width as u64 * o.height as u64 * fps as u64 / 2).clamp(6_000_000, 160_000_000) as u32
+}
+
+struct Native {
+    name: &'static str,
+    codec: Codec,
+    encoder: nvenc::Encoder,
+    give_back: Sender<usize>,
+    /// The QP asked for, and what the governor adds to it.
+    qp: u32,
+    shift: i8,
+    /// Whether the next frame is a key frame.
+    key: bool,
+}
+
+enum Engine {
+    Media(Shared<Encoder>),
+    Native(Native),
+}
+
+impl Engine {
+    /// Whether the encoder says by itself when it wants a frame and when it has one.
+    fn asynchronous(&self) -> bool {
+        matches!(self, Engine::Media(e) if e.0.asynchronous)
+    }
+
+    fn force_key_frame(&mut self) {
+        match self {
+            Engine::Media(e) => e.0.force_key_frame(),
+            Engine::Native(n) => n.key = true,
+        }
+    }
+
+    fn input(&mut self, frame: Frame, time: i64) -> Result<()> {
+        match (self, frame) {
+            (Engine::Media(e), Frame::Sample(sample)) => e.0.input(&sample.0),
+            (Engine::Native(n), Frame::Slot(slot)) => {
+                n.encoder.input(slot, time, std::mem::take(&mut n.key), n.shift)
+            }
+            _ => Err(EngineError::new(FAIL, "a frame for another encoder")),
+        }
+    }
+
+    fn output(&mut self) -> Result<Option<Packet>> {
+        match self {
+            Engine::Media(e) => e.0.output(),
+            Engine::Native(n) => Ok(n.encoder.output()?.map(|(packet, free)| {
+                for slot in free {
+                    let _ = n.give_back.send(slot);
+                }
+                packet
+            })),
+        }
+    }
+
+    /// Whether to go on giving it frames before asking for finished ones.
+    fn hungry(&self) -> bool {
+        matches!(self, Engine::Native(n) if !n.encoder.full())
+    }
+
+    fn set_level(&mut self, level: u32) {
+        match self {
+            Engine::Media(e) => {
+                e.0.set_level(level);
+            }
+            Engine::Native(n) => n.shift = (quantizer(level) as i32 - n.qp as i32) as i8,
+        }
+    }
+
+    fn drain(&mut self) -> Result<()> {
+        match self {
+            Engine::Media(e) => e.0.drain(),
+            Engine::Native(n) => n.encoder.drain(),
+        }
+    }
+
+    fn header(&self) -> Vec<u8> {
+        match self {
+            Engine::Media(e) => e.0.header(),
+            Engine::Native(_) => Vec::new(), // in the stream
+        }
+    }
+}
+
+/// Whether it is time for a key frame, `elapsed` after the last one.
+fn key_due(elapsed: i64, key_size: usize, since_key: usize) -> bool {
+    elapsed >= KEY_LATEST || elapsed >= KEY_INTERVAL && since_key >= key_size * KEY_SHARE
 }
 
 /// The pool: NV12 textures that come back by themselves when the encoder lets go.
@@ -242,11 +408,12 @@ fn allocator(manager: &IMFDXGIDeviceManager, w: i32, h: i32) -> Result<IMFVideoS
 }
 
 struct Worker {
-    encoder: Shared<Encoder>,
+    engine: Engine,
+    codec: Codec,
     governor: Governor,
     size: (u32, u32),
     control: Arc<Control>,
-    waiting: VecDeque<(Shared<IMFSample>, i64)>,
+    waiting: VecDeque<(Frame, i64)>,
     /// Inputs the asynchronous encoder asked for and has not received.
     credits: u32,
     /// Display times of the frames inside the encoder, ascending. The encoder returns
@@ -258,6 +425,9 @@ struct Worker {
     /// What the encoder adds to display times. Microsoft's adds one frame with B-frames.
     bias: Option<i64>,
     last_key: Option<i64>,
+    /// Bytes of the newest key frame, and of the frames after it.
+    key_size: usize,
+    since_key: usize,
     sets: ParameterSets,
     audio_format: Option<AudioFormat>,
     /// Sound that arrived before the first encoded frame.
@@ -326,13 +496,15 @@ impl Worker {
                 }
                 if self.waiting.is_empty() {
                     draining = true;
-                    let encoder = &self.encoder.0;
-                    if let Err(e) = encoder.drain() {
+                    if let Err(e) = self.engine.drain() {
                         self.control.fail(e);
                         return end;
                     }
-                    if !encoder.asynchronous {
-                        while self.take_one().unwrap_or(false) {}
+                    if !self.engine.asynchronous() {
+                        while self.take_one().unwrap_or_else(|e| {
+                            self.control.fail(e);
+                            false
+                        }) {}
                         return end;
                     }
                 }
@@ -341,18 +513,18 @@ impl Worker {
     }
 
     fn feed(&mut self) -> Result<()> {
-        while self.credits > 0 || !self.encoder.0.asynchronous {
+        while self.credits > 0 || !self.engine.asynchronous() {
             let Some((sample, time)) = self.waiting.pop_front() else { break };
             // By time, not by frame count: a still screen produces one frame a second.
-            if self.last_key.is_none_or(|k| time - k >= KEY_INTERVAL) {
-                self.encoder.0.force_key_frame();
+            if self.last_key.is_none_or(|k| key_due(time - k, self.key_size, self.since_key)) {
+                self.engine.force_key_frame();
                 self.last_key = Some(time);
             }
-            self.encoder.0.input(&sample.0)?;
+            self.engine.input(sample, time)?;
             self.order.push_back(time);
             self.unclaimed.push(time);
             self.credits = self.credits.saturating_sub(1);
-            if !self.encoder.0.asynchronous {
+            if !self.engine.asynchronous() && !(self.engine.hungry() && !self.waiting.is_empty()) {
                 while self.take_one()? {}
             }
         }
@@ -364,17 +536,17 @@ impl Worker {
     }
 
     fn take_one(&mut self) -> Result<bool> {
-        let codec = self.encoder.0.codec;
-        let Some(packet) = self.encoder.0.output()? else { return Ok(false) };
+        let codec = self.codec;
+        let Some(packet) = self.engine.output()? else { return Ok(false) };
         let dts = self.order.pop_front().unwrap_or(packet.pts);
         let pts = self.display_time(packet.pts);
         if let Some(level) = self.governor.frame(packet.data.len(), pts) {
-            self.encoder.0.set_level(level);
+            self.engine.set_level(level);
         }
         if self.muxer.is_none() {
             self.sets.collect(codec, &packet.data);
             if !self.sets.complete(codec) {
-                self.sets.collect(codec, &self.encoder.0.header());
+                self.sets.collect(codec, &self.engine.header());
             }
             if !self.sets.complete(codec) {
                 return Err(EngineError::new(FAIL, "the encoder sent no parameter sets"));
@@ -388,6 +560,11 @@ impl Worker {
         if let Some(muxer) = &mut self.muxer {
             let data = nal::to_sample(codec, &packet.data);
             let key = nal::is_key(codec, &packet.data);
+            if key {
+                (self.key_size, self.since_key) = (data.len(), 0);
+            } else {
+                self.since_key += data.len();
+            }
             muxer.video(data, mp4::ticks(dts), mp4::ticks(pts), key)?;
             Control::count(&self.control.frames);
             self.control.bytes.store(muxer.bytes(), Ordering::Relaxed);
@@ -430,5 +607,28 @@ impl Worker {
             self.control.fail(e);
         }
         (Some(done.out), done.summary)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_quality_has_its_quantizer() {
+        assert_eq!([Quality::Balanced, Quality::High].map(|q| quantizer(level(q))), [32, 21]);
+        assert!((0..=100).map(quantizer).all(|q| (1..=51).contains(&q)));
+    }
+
+    #[test]
+    fn key_frames_come_when_they_cost_little() {
+        const KEY: usize = 100_000;
+        // Never early, however much moves.
+        assert!(!key_due(KEY_INTERVAL - 1, KEY, KEY * 1000));
+        // On time in motion, late when hardly anything changes, but never later than that.
+        assert!(key_due(KEY_INTERVAL, KEY, KEY * KEY_SHARE));
+        assert!(!key_due(KEY_INTERVAL, KEY, KEY * KEY_SHARE - 1));
+        assert!(!key_due(KEY_LATEST - 1, KEY, 0));
+        assert!(key_due(KEY_LATEST, KEY, 0));
     }
 }

@@ -2,15 +2,18 @@
 //! one: the smallest rectangle around it, with everything else in it transparent.
 //!
 //! GIF has no motion compensation, so a moving picture costs its whole area every time.
-//! Two things keep that in check: colors may be replaced by similar ones that continue a
-//! known sequence, more where detail hides it and hardly at all in flat areas; and while
-//! more is written than `BUDGET`, that tolerance grows and images come at half the rate.
-//! What was written roughly is written again, finely, once the picture stands still.
+//! What keeps that in check is spending by how long something stays on screen:
+//! - Colors may be replaced by similar ones that continue a known sequence, more where
+//!   detail hides it and hardly at all in flat areas. While more is written than `BUDGET`
+//!   that tolerance grows and images come at half the rate.
+//! - Each picture waits for the one after it. What is about to change again may be late,
+//!   and large changes get few colors, which makes every code shorter.
+//! - What was written roughly is written again, finely, once the picture stands still.
 
 use crate::args::{Quality, Rect};
 use crate::ipc::{EngineError, Result};
 use crate::mp4::Output;
-use crate::palette::{distance, Histogram, Palette};
+use crate::palette::{channels, distance, Histogram, Palette};
 
 /// Differences nobody sees, as squared distances (ten times the per-channel square).
 /// Compared with what is on display, so they cannot add up over time: 3 levels off the
@@ -41,7 +44,9 @@ pub struct Encoder<O: Output> {
     newest: u32,
     /// What changed in pictures left out since the newest image, and when the last was.
     skipped: Option<(Rect, u32)>,
-    /// Where the picture was written under pressure, and when it last was.
+    /// What was left for the next picture to bring.
+    late: Rect,
+    /// Where the picture was written roughly, and when most of it last was.
     rough: Rect,
     rough_at: u32,
     /// What a viewer shows now, and the captured colors that led to it.
@@ -76,29 +81,47 @@ struct Level {
     base: f32,
     /// How far off what is on display may be before a pixel has to be written.
     still: f32,
-    /// Size of a palette made for one image.
+    /// Size of a palette made for one image. One less than a power of two, because the
+    /// transparent index has to fit too, and the codes start at that width.
     colors: usize,
 }
 
+/// The first is for the better quality and for what stays on screen.
 const LEVELS: [Level; 5] = [
     Level { base: 3.0, still: 3.0, colors: 255 },
-    Level { base: 5.0, still: 6.0, colors: 255 },
-    Level { base: 7.0, still: 9.0, colors: 191 },
-    Level { base: 9.0, still: 11.0, colors: 127 },
-    Level { base: 11.0, still: 13.0, colors: 95 },
+    Level { base: 5.5, still: 6.0, colors: 63 },
+    Level { base: 7.7, still: 9.0, colors: 127 },
+    Level { base: 9.9, still: 11.0, colors: 63 },
+    Level { base: 12.0, still: 13.0, colors: 63 },
 ];
 
-/// From this level on what is written gets refined later.
-const ROUGH: usize = 2;
-
-/// The rate halves at this level, and recovers below `ROUGH`, so that it does not flutter.
+/// The rate halves at the first level, and recovers below the second, so that it does
+/// not flutter.
 const HURRIED: usize = 3;
+const CALM: usize = 2;
 
 /// What a recording should stay under, in bytes per hundredth of a second.
-const BUDGET: f32 = 6_000.0;
+const BUDGET: f32 = 3_600.0;
 
 /// Being this far ahead of the budget, in hundredths of a second, asks for the last level.
-const PATIENCE: f32 = 100.0;
+const PATIENCE: f32 = 170.0;
+
+/// Changed pixels that are worth a small table of their own, and its size at the better
+/// quality.
+const BUSY: usize = 20_000;
+const FEWER: usize = 127;
+
+/// How far off, in levels, a pixel that stays may be before it is written again.
+const OFF: f32 = 7.0;
+
+/// How far off the mean of a 4x4 area may be, in every channel, when it changes again in
+/// the next picture. Less in the dark, where a difference shows more: this much on black,
+/// and one more per 8 levels of brightness up to the most.
+const LATE: i32 = 8;
+const LATEST: i32 = 12;
+
+/// Neighbors this close, in levels, are blended: grain that nobody misses in motion.
+const GRAIN: f32 = 16.0;
 
 /// Least time between images under pressure. Halves 20 and 25 per second, not 10.
 const GAP: u32 = 6;
@@ -110,10 +133,17 @@ const REFINE: u32 = 10;
 
 /// Similar colors, for the compressor.
 struct Loss {
+    effort: Effort,
     /// Squared distances by `Choice::slack`.
     limits: [i32; SLACKS],
     /// Between every two colors of the palette, 256 per row.
     apart: Vec<i32>,
+    /// The colors closest to each one, closest first.
+    near: Vec<[u8; NEAR]>,
+    /// Brightness of the colors, in tenths of a level.
+    light: [i32; 256],
+    /// How far the running error may be from zero, by slack, in tenths of a level.
+    drift: [i32; SLACKS],
 }
 
 const SLACKS: usize = 16;
@@ -121,28 +151,62 @@ const SLACKS: usize = 16;
 /// Color levels of difference to the neighbors per step of slack, how much more each step
 /// allows, and the most that is ever allowed.
 const STEP: f32 = 1.5;
-const GAIN: f32 = 2.0;
-const MOST: f32 = 24.0;
+const GAIN: f32 = 2.2;
+const MOST: f32 = 26.0;
+
+/// How much more than that a single pixel may be off, as long as the ones around it make
+/// up for it: from a normal distance the eye sees the mean.
+const SINGLE: f32 = 1.5;
+
+/// How much an error in color weighs next to one in brightness.
+const CHROMA: f32 = 0.6;
 
 const fn squared(levels: f32) -> i32 {
     (levels * levels * 10.0) as i32
 }
 
 impl Loss {
-    fn new(level: &Level, palette: &Palette) -> Loss {
-        let mut limits = [0; SLACKS];
+    fn new(level: &Level, effort: Effort, palette: &Palette) -> Loss {
+        let (mut limits, mut drift) = ([0; SLACKS], [0; SLACKS]);
         // Any stray pixel shows on a perfectly flat area.
-        limits[1] = UNSEEN;
-        for (i, limit) in limits.iter_mut().enumerate().skip(2) {
-            *limit = squared((level.base + GAIN * (i - 2) as f32).min(MOST));
+        limits[1] = (UNSEEN as f32 * CHROMA) as i32;
+        for i in 2..SLACKS {
+            let allowed = (level.base + GAIN * (i - 2) as f32).min(MOST);
+            limits[i] = squared(allowed * SINGLE);
+            drift[i] = (allowed * 10.0) as i32;
+        }
+        let mut light = [0; 256];
+        for (l, &c) in light.iter_mut().zip(&palette.colors) {
+            let [r, g, b] = channels(c);
+            *l = 3 * r + 5 * g + 2 * b;
         }
         let mut apart = vec![i32::MAX; 256 * 256];
-        for (row, &a) in apart.chunks_mut(256).zip(&palette.colors) {
-            for (d, &b) in row.iter_mut().zip(&palette.colors) {
-                *d = distance(a, b);
+        for (i, (row, &a)) in apart.chunks_mut(256).zip(&palette.colors).enumerate() {
+            for (j, (d, &b)) in row.iter_mut().zip(&palette.colors).enumerate() {
+                let bright = (light[i] - light[j]).pow(2) / 10;
+                *d = bright + ((distance(a, b) - bright) as f32 * CHROMA) as i32;
             }
         }
-        Loss { limits, apart }
+        let near = (0..256).map(|i| {
+            let row = &apart[i * 256..][..256];
+            let mut order: Vec<u8> = (0..=255).filter(|&j| j as usize != i).collect();
+            order.select_nth_unstable_by_key(NEAR, |&j| row[j as usize]);
+            order.truncate(NEAR);
+            order.sort_unstable_by_key(|&j| row[j as usize]);
+            std::array::from_fn(|n| order[n])
+        });
+        Loss { effort, near: near.collect(), limits, apart, light, drift }
+    }
+
+    /// The running error after writing `index` for a pixel, unless that is too much. It
+    /// fades, so that errors have to even out nearby.
+    #[inline]
+    fn drift(&self, pixel: &Choice, index: u8, error: i32) -> Option<i32> {
+        if pixel.slack < 2 || index == pixel.same && index != pixel.best {
+            return Some(error / 2);
+        }
+        let error = error * 3 / 4 + self.light[index as usize] - self.light[pixel.best as usize];
+        (index == pixel.best || error.abs() <= self.drift[pixel.slack as usize]).then_some(error)
     }
 
     /// Slack for a pixel this far from the closer one of its neighbors.
@@ -169,6 +233,7 @@ impl<O: Output> Encoder<O> {
             ahead: 0.0,
             newest: 0,
             skipped: None,
+            late: Rect::default(),
             rough: Rect::default(),
             rough_at: 0,
             shown: vec![0; count],
@@ -188,22 +253,23 @@ impl<O: Output> Encoder<O> {
     }
 
     /// Shows `picture` (0x??RRGGBB, the whole canvas) from `start` on, in hundredths of a
-    /// second. Only `dirty` may differ from the last picture. Returns whether an image
-    /// was needed; if not, the last one simply lasts longer.
-    pub fn picture(&mut self, picture: &[u32], dirty: &Rect, start: u32) -> Result<bool> {
+    /// second. Only `dirty` may differ from the last picture. `next` is the one that
+    /// follows within a moment, if any. Returns whether an image was needed; if not, the
+    /// last one simply lasts longer.
+    pub fn picture(&mut self, picture: &[u32], dirty: &Rect, start: u32, next: Option<&[u32]>) -> Result<bool> {
         let dirty = self.skipped.map_or(*dirty, |(area, _)| area.union(dirty));
-        self.halved = self.thrifty && self.level >= if self.halved { ROUGH } else { HURRIED };
+        self.halved = self.thrifty && self.level >= if self.halved { CALM } else { HURRIED };
         if self.halved && self.images > 0 && start < self.newest + GAP {
             self.skipped = Some((dirty, start));
             return Ok(false);
         }
         self.skipped = None;
         // Something small may go on moving after the rest came to a stop.
-        if !self.rough.is_empty() && self.level < ROUGH && start >= self.rough_at + SETTLED {
+        if !self.rough.is_empty() && self.level < CALM && start >= self.rough_at + SETTLED {
             let area = std::mem::take(&mut self.rough).union(&dirty);
-            return self.write(picture, &area, start, true);
+            return self.write(picture, &area, start, true, None);
         }
-        self.write(picture, &dirty, start, false)
+        self.write(picture, &dirty, start, false, next)
     }
 
     /// Catches up before `picture`, which is still the last one, gives way to another at
@@ -211,12 +277,12 @@ impl<O: Output> Encoder<O> {
     pub fn leave(&mut self, picture: &[u32], next: u32) -> Result<()> {
         if let Some((area, start)) = self.skipped.filter(|(_, start)| next >= start + GAP) {
             self.skipped = None;
-            self.write(picture, &area, start, false)?;
+            self.write(picture, &area, start, false, None)?;
         }
         if self.skipped.is_none() && !self.rough.is_empty() && next >= self.newest + SETTLED {
             let area = std::mem::take(&mut self.rough);
             self.level = 1;
-            self.write(picture, &area, self.newest + REFINE, true)?;
+            self.write(picture, &area, self.newest + REFINE, true, None)?;
         }
         Ok(())
     }
@@ -237,11 +303,14 @@ impl<O: Output> Encoder<O> {
         self.level = 1 + ((self.ahead / (BUDGET * PATIENCE) * steps) as usize).min(LEVELS.len() - 2);
     }
 
-    fn write(&mut self, picture: &[u32], dirty: &Rect, start: u32, refine: bool) -> Result<bool> {
+    fn write(&mut self, picture: &[u32], dirty: &Rect, start: u32, refine: bool, next: Option<&[u32]>) -> Result<bool> {
         let first = self.global.is_none();
         let whole = Rect::new(0, 0, self.w, self.h);
-        let dirty = if first { whole } else { dirty.intersect(&whole) };
-        let Some(area) = self.find_changes(picture, &dirty, first, refine) else { return Ok(false) };
+        let dirty = if first { whole } else { dirty.union(&std::mem::take(&mut self.late)).intersect(&whole) };
+        let next = next.filter(|_| !first);
+        let Some(area) = self.find_changes(picture, &dirty, first, refine, next) else { return Ok(false) };
+        // What stays gets all there is to give.
+        let level = if refine { 0 } else { self.level };
 
         // Colors of the changed pixels.
         self.histogram.clear();
@@ -260,8 +329,12 @@ impl<O: Output> Encoder<O> {
             Palette::build(cells, 240)
         });
         let mut palette = None;
-        let colors = if refine { 255 } else { LEVELS[self.level].colors };
-        if !fresh_header && !global.suits(cells) {
+        let colors = if level == 0 && next.is_some() { FEWER } else { LEVELS[level].colors };
+        let busy = self.changed.iter().filter(|&&c| c).count() > BUSY;
+        if !fresh_header && busy && next.is_some() && colors < global.colors.len() {
+            let reuse = self.local.take().and_then(|mut p| (p.colors.len() <= colors && p.suits(cells)).then_some(p));
+            palette = Some(reuse.unwrap_or_else(|| Palette::build(cells, colors)));
+        } else if !fresh_header && !global.suits(cells) {
             // Colors the header has no match for. A few can still move in; the entries
             // that images already use never change.
             let room = CLEAR as usize - global.colors.len();
@@ -288,22 +361,25 @@ impl<O: Output> Encoder<O> {
 
         let image = match palette {
             Some(mut p) => {
-                let image = self.compress(picture, &area, &mut p, true);
+                let image = self.compress(picture, &area, &mut p, true, level);
                 self.local = Some(p);
                 image
             }
             None => {
                 let Some(mut p) = self.global.take() else { return Ok(false) };
-                let image = self.compress(picture, &area, &mut p, false);
+                let image = self.compress(picture, &area, &mut p, false, level);
                 self.global = Some(p);
                 image
             }
         };
         let Some(image) = image else { return Ok(false) };
         self.release(start)?;
-        if self.level >= ROUGH && !refine {
+        if level >= CALM || busy && !refine && !first {
             self.rough = self.rough.union(&area);
-            self.rough_at = start;
+            // Something small in it does not hold back the rest.
+            if area.w * area.h * 2 >= self.rough.w * self.rough.h {
+                self.rough_at = start;
+            }
         }
         self.balance(image.len(), start);
         self.newest = start;
@@ -314,13 +390,12 @@ impl<O: Output> Encoder<O> {
 
     /// Marks the pixels that visibly changed, or with `refine` those that are visibly off,
     /// and returns their bounds.
-    fn find_changes(&mut self, picture: &[u32], dirty: &Rect, first: bool, refine: bool) -> Option<Rect> {
+    fn find_changes(&mut self, picture: &[u32], dirty: &Rect, first: bool, refine: bool, next: Option<&[u32]>) -> Option<Rect> {
         self.changed.clear();
         if first {
             self.changed.resize((dirty.w * dirty.h) as usize, true);
             return Some(*dirty);
         }
-        let (mut left, mut right, mut top, mut bottom) = (i32::MAX, 0, i32::MAX, 0);
         let mut marks = vec![false; (dirty.w * dirty.h) as usize];
         for y in 0..dirty.h {
             let at = ((dirty.y + y) * self.w + dirty.x) as usize;
@@ -332,21 +407,23 @@ impl<O: Output> Encoder<O> {
             }
             let shown = &self.shown[at..at + dirty.w as usize];
             let marks = &mut marks[(y * dirty.w) as usize..((y + 1) * dirty.w) as usize];
-            let (mut row_left, mut row_right) = (i32::MAX, 0);
-            for (x, (((&n, &s), &d), mark)) in new.iter().zip(source).zip(shown).zip(marks).enumerate() {
+            for (((&n, &s), &d), mark) in new.iter().zip(source).zip(shown).zip(marks) {
                 let same = if refine {
-                    distance(n, d) <= UNSEEN
+                    distance(n, d) <= if self.thrifty { const { squared(OFF) } } else { UNSEEN }
                 } else {
                     n == s || distance(n, s) <= UNSEEN_SOURCE || (!self.dither && distance(n, d) <= UNSEEN)
                 };
-                if !same {
-                    *mark = true;
-                    row_left = row_left.min(x as i32);
-                    row_right = x as i32 + 1;
-                }
+                *mark = !same;
             }
-            if row_right > 0 {
-                (left, right) = (left.min(row_left), right.max(row_right));
+        }
+        if let Some(next) = next.filter(|_| self.thrifty) {
+            self.postpone(picture, next, dirty, &mut marks);
+        }
+        let (mut left, mut right, mut top, mut bottom) = (i32::MAX, 0, i32::MAX, 0);
+        for (y, row) in (0..).zip(marks.chunks(dirty.w as usize)) {
+            if let Some(from) = row.iter().position(|&m| m) {
+                let to = row.iter().rposition(|&m| m).unwrap_or(from);
+                (left, right) = (left.min(from as i32), right.max(to as i32 + 1));
                 (top, bottom) = (top.min(y), y + 1);
             }
         }
@@ -361,6 +438,49 @@ impl<O: Output> Encoder<O> {
         Some(Rect::new(dirty.x + left, dirty.y + top, right - left, bottom - top))
     }
 
+    /// Unmarks 8x8 blocks that hardly look different from a normal distance and change
+    /// again in the `next` picture, which then brings both changes at once.
+    fn postpone(&mut self, picture: &[u32], next: &[u32], dirty: &Rect, marks: &mut [bool]) {
+        const SIDE: i32 = 8;
+        for y in (dirty.y / SIDE * SIDE..dirty.bottom()).step_by(SIDE as usize) {
+            for x in (dirty.x / SIDE * SIDE..dirty.right()).step_by(SIDE as usize) {
+                let block = Rect::new(x, y, SIDE, SIDE).intersect(dirty);
+                let rows = |y: i32| {
+                    let mark = ((y - dirty.y) * dirty.w + block.x - dirty.x) as usize;
+                    ((y * self.w + block.x) as usize, mark..mark + block.w as usize)
+                };
+                let (mut changes, mut again) = (0, 0);
+                for y in block.y..block.bottom() {
+                    let (at, row) = rows(y);
+                    for (i, _) in (at..).zip(&marks[row]).filter(|(_, &m)| m) {
+                        changes += 1;
+                        again += (next[i] != picture[i]) as i32;
+                    }
+                }
+                if changes == 0 || again * 2 < changes {
+                    continue;
+                }
+                // Difference to what is on display, by quarter and channel.
+                let (mut off, mut bright) = ([[0; 3]; 4], 0);
+                for y in block.y..block.bottom() {
+                    for (x, i) in (block.x..block.right()).zip(rows(y).0..) {
+                        let (new, old) = (channels(picture[i]), channels(self.shown[i]));
+                        let quarter = &mut off[((y & 4) / 2 + (x & 4) / 4) as usize];
+                        (0..3).for_each(|c| quarter[c] += new[c] - old[c]);
+                        bright += new[1];
+                    }
+                }
+                let most = (LATE + bright / (block.w * block.h) / 8).min(LATEST) * 16;
+                if off.iter().flatten().all(|v| v.abs() <= most) {
+                    for y in block.y..block.bottom() {
+                        marks[rows(y).1].fill(false);
+                    }
+                    self.late = self.late.union(&block);
+                }
+            }
+        }
+    }
+
     /// Calls `f` with the canvas position and the mask position of each row of `area`.
     fn each_row(&mut self, area: &Rect, mut f: impl FnMut(&mut Self, usize, usize)) {
         for y in 0..area.h {
@@ -371,19 +491,23 @@ impl<O: Output> Encoder<O> {
 
     /// Chooses an index per pixel, updates what is on display and returns the encoded
     /// image, without its delay. `None` when no pixel ends up different.
-    fn compress(&mut self, picture: &[u32], area: &Rect, palette: &mut Palette, own_table: bool) -> Option<Vec<u8>> {
+    fn compress(&mut self, picture: &[u32], area: &Rect, palette: &mut Palette, own_table: bool, level: usize) -> Option<Vec<u8>> {
         let clear = if own_table { palette.colors.len() as u8 } else { CLEAR };
         // Dithering spreads an error of about the distance between palette colors.
         let strength = if self.dither { ((palette.fit.mean / 10.0).sqrt() * 3.0).min(40.0) } else { 0.0 };
         let mut pixels = std::mem::take(&mut self.pixels);
         pixels.clear();
         let mut any = false;
-        let level = &LEVELS[self.level];
-        let still = squared(level.still);
-        let loss = Loss::new(level, palette);
+        let still = squared(LEVELS[level].still);
+        let loss = Loss::new(&LEVELS[level], if level == 0 { QUICK } else { THOROUGH }, palette);
         self.each_row(area, |this, at, mask| {
             for x in 0..area.w as usize {
-                let (i, color) = (at + x, picture[at + x] & 0xff_ffff);
+                let i = at + x;
+                let color = if level > 0 && x > 0 && x + 1 < area.w as usize {
+                    blended(picture[i - 1], picture[i], picture[i + 1])
+                } else {
+                    picture[i] & 0xff_ffff
+                };
                 let shown = this.shown[i];
                 if this.changed[mask + x] {
                     let index = if strength > 0.0 {
@@ -495,7 +619,7 @@ impl<O: Output> Encoder<O> {
     pub fn finish(mut self, picture: &[u32], duration: u32) -> (O, u64, u64, Option<EngineError>) {
         let mut error = self.leave(picture, duration).err();
         if let Some((area, start)) = self.skipped.take().filter(|_| error.is_none()) {
-            error = self.write(picture, &area, start, false).err();
+            error = self.write(picture, &area, start, false, None).err();
         }
         error = error.or(self.release(duration).err());
         if self.end > 0 {
@@ -528,6 +652,18 @@ fn put_colors(b: &mut Vec<u8>, colors: &[u32], entries: usize) {
     }
 }
 
+/// The color in the middle, mixed with the ones beside it that are almost the same.
+fn blended(left: u32, color: u32, right: u32) -> u32 {
+    // Beside an equal one it is a flat area or its edge, which stays crisp.
+    if left == color || right == color {
+        return color & 0xff_ffff;
+    }
+    let own = channels(color);
+    let near = |c: u32| if distance(c, color) <= const { squared(GRAIN) } { channels(c) } else { own };
+    let (left, right) = (near(left), near(right));
+    (0..3).fold(0, |all, i| all << 8 | ((own[i] * 2 + left[i] + right[i] + 2) / 4) as u32)
+}
+
 /// Ordered dithering: the pattern depends only on the position, so still areas do not
 /// shimmer from one image to the next.
 fn dithered(color: u32, x: usize, y: usize, strength: f32) -> u32 {
@@ -551,13 +687,32 @@ const DICTIONARY: usize = 1 << 13;
 /// No code; new codes start above 4.
 const NONE: u16 = 0;
 
-/// Ways to continue that are tried per code. More hardly makes anything smaller.
+/// How hard to look for the longest sequence. More hardly makes anything smaller.
+#[derive(Clone, Copy)]
+struct Effort {
+    /// Ways that are followed to their end.
+    tries: usize,
+    /// Similar colors to start with.
+    starts: usize,
+}
+
+const THOROUGH: Effort = Effort { tries: 6, starts: 4 };
+
+/// Finer images have shorter sequences, so many more searches.
+const QUICK: Effort = Effort { tries: 3, starts: 2 };
+
+/// Ways to go on that are kept.
 const WAYS: usize = 6;
+
+/// Similar colors that are looked at to find those.
+const NEAR: usize = 12;
 
 /// The sequences known so far, as a tree: each code continues another by one index.
 struct Known {
     child: [u16; 4096],
     sibling: [u16; 4096],
+    parent: [u16; 4096],
+    first: [u8; 4096],
     last: [u8; 4096],
     /// The same by prefix and index. An entry is prefix code (12 bits), index (8), code
     /// (12), in open addressing; none is 0.
@@ -568,7 +723,7 @@ impl Known {
     fn new() -> Known {
         let mut last = [0; 4096];
         (0..256).for_each(|i| last[i] = i as u8);
-        Known { child: [NONE; 4096], sibling: [NONE; 4096], last, table: vec![0; DICTIONARY] }
+        Known { child: [NONE; 4096], sibling: [NONE; 4096], parent: [NONE; 4096], first: last, last, table: vec![0; DICTIONARY] }
     }
 
     fn clear(&mut self) {
@@ -595,8 +750,110 @@ impl Known {
             self.table[slot] = (prefix as u32) << 20 | (index as u32) << 12 | code as u32;
             self.sibling[code as usize] = self.child[prefix as usize];
             self.child[prefix as usize] = code;
+            self.parent[code as usize] = prefix;
+            self.first[code as usize] = self.first[prefix as usize];
             self.last[code as usize] = index;
         }
+    }
+
+    /// Appends the `length` indices that `code` stands for.
+    fn spell(&self, mut code: u16, length: usize, to: &mut Vec<u8>) {
+        let start = to.len();
+        to.resize(start + length, 0);
+        for index in to[start..].iter_mut().rev() {
+            *index = self.last[code as usize];
+            code = self.parent[code as usize];
+        }
+    }
+}
+
+/// A known sequence that looks like what comes next.
+#[derive(Clone, Copy)]
+struct Way {
+    code: u16,
+    length: usize,
+    /// Running error in brightness.
+    error: i32,
+}
+
+struct Search<'a> {
+    pixels: &'a [Choice],
+    loss: Option<&'a Loss>,
+    ways: Vec<Way>,
+}
+
+impl Search<'_> {
+    fn fits(&self, pixel: &Choice, index: u8) -> bool {
+        index == pixel.best
+            || index == pixel.same
+            || pixel.slack > 0 && self.loss.is_some_and(|l| l.apart[pixel.best as usize * 256 + index as usize] <= l.limits[pixel.slack as usize])
+    }
+
+    /// The longest known sequence that looks like what starts at `at`.
+    fn longest(&mut self, known: &Known, at: usize) -> (u16, usize) {
+        let first = self.pixels[at];
+        self.ways.clear();
+        if let Some(loss) = self.loss.filter(|_| first.slack > 1) {
+            let (row, limit) = (&loss.apart[first.best as usize * 256..][..256], loss.limits[first.slack as usize]);
+            let near = loss.near[first.best as usize].iter().copied().take_while(|&index| row[index as usize] <= limit);
+            for index in near.filter(|&index| index != first.same && known.child[index as usize] != NONE).take(loss.effort.starts) {
+                let error = loss.light[index as usize] - loss.light[first.best as usize];
+                self.ways.push(Way { code: index as u16, length: 1, error });
+            }
+            // The last one is followed first.
+            self.ways.reverse();
+        }
+        if first.same != first.best {
+            self.ways.push(Way { code: first.same as u16, length: 1, error: 0 });
+        }
+        let mut best = Way { code: first.best as u16, length: 1, error: 0 };
+        self.ways.push(best);
+        let (most, tries) = (self.ways.len() + WAYS, self.ways.len() + self.loss.map_or(QUICK, |l| l.effort).tries - 1);
+        for _ in 0..tries {
+            let Some(mut way) = self.ways.pop() else { break };
+            // Follows one way to its end, noting the others on the go.
+            while let Some(next) = self.pixels.get(at + way.length).and_then(|pixel| self.follow(known, way, pixel, most)) {
+                way = next;
+            }
+            if way.length > best.length {
+                best = way;
+            }
+        }
+        (best.code, best.length)
+    }
+
+    /// Continues `way` with what is closest to `pixel`. Others that will do join `ways`.
+    fn follow(&mut self, known: &Known, way: Way, pixel: &Choice, most: usize) -> Option<Way> {
+        let length = way.length + 1;
+        if pixel.slack == 0 && pixel.best == pixel.same {
+            return known.find(way.code, pixel.best).ok().map(|code| Way { code, length, error: way.error / 2 });
+        }
+        let similar = self.loss.filter(|_| pixel.slack > 0).map(|l| (&l.apart[pixel.best as usize * 256..][..256], l.limits[pixel.slack as usize]));
+        let (mut found, mut off) = (None, i32::MAX);
+        let mut code = known.child[way.code as usize];
+        while code != NONE {
+            let index = known.last[code as usize];
+            let d = match similar {
+                _ if index == pixel.best => -1,
+                _ if index == pixel.same => 0,
+                Some((row, limit)) if row[index as usize] <= limit => row[index as usize],
+                _ => i32::MAX,
+            };
+            if d < i32::MAX {
+                if let Some(error) = self.loss.map_or(Some(0), |l| l.drift(pixel, index, way.error)) {
+                    let mut other = Some(Way { code, length, error });
+                    if d < off {
+                        off = d;
+                        std::mem::swap(&mut found, &mut other);
+                    }
+                    if let Some(other) = other.filter(|_| self.ways.len() < most) {
+                        self.ways.push(other);
+                    }
+                }
+            }
+            code = known.sibling[code as usize];
+        }
+        found
     }
 }
 
@@ -609,46 +866,37 @@ fn lzw(out: &mut Vec<u8>, pixels: &[Choice], depth: u32, loss: Option<&Loss>, wr
     let (clear, end) = (1u32 << depth, (1u32 << depth) + 1);
     let (mut width, mut next) = (depth + 1, end + 1);
     let mut known = Known::new();
-    let mut ways: Vec<(u16, usize)> = Vec::with_capacity(WAYS);
-    let mut trail: Vec<u8> = Vec::new();
+    let mut search = Search { pixels, loss, ways: Vec::with_capacity(32) };
     let mut at = 0;
+    // The code before, its length, and the code that its continuation gets.
+    let mut previous: Option<(u16, usize, u16)> = None;
     bits.put(clear, width);
-    while let Some(first) = pixels.get(at) {
-        let done = written.len();
-        let mut best = (first.best as u16, 1);
-        written.push(first.best);
-        ways.clear();
-        ways.push(best);
-        trail.clear();
-        // Follows one way to its end, noting the others on the go.
-        let mut tried = 0;
-        while let Some((mut code, mut length)) = ways.pop().filter(|_| tried < WAYS) {
-            tried += 1;
-            trail.truncate(length - 1);
-            trail.push(known.last[code as usize]);
-            while let Some(pixel) = pixels.get(at + length) {
-                let following = if pixel.slack == 0 && pixel.best == pixel.same {
-                    known.find(code, pixel.best).unwrap_or(NONE)
-                } else {
-                    follow(&known, code, pixel, loss, &mut ways, length + 1)
-                };
-                if following == NONE {
-                    break;
-                }
-                (code, length) = (following, length + 1);
-                trail.push(known.last[code as usize]);
-            }
-            if length > best.1 {
-                best = (code, length);
-                written.truncate(done);
-                written.extend_from_slice(&trail);
+    while at < pixels.len() {
+        let mut best = search.longest(&known, at);
+        if let Some((code, length, entry)) = previous {
+            // The entry that this very code completes: the one before and its first index.
+            let again = known.first[code as usize];
+            let start = written.len() - length;
+            if length + 1 > best.1
+                && at + length < pixels.len()
+                && known.find(code, again).is_err()
+                && (0..length).all(|i| search.fits(&pixels[at + i], written[start + i]))
+                && search.fits(&pixels[at + length], again)
+            {
+                best = (entry, length + 1);
+                known.add(code, again, entry);
+            } else {
+                known.add(code, known.first[best.0 as usize], entry);
             }
         }
+        known.spell(best.0, best.1, written);
         bits.put(best.0 as u32, width);
         at += best.1;
-        let Some(following) = pixels.get(at) else { break };
+        if at == pixels.len() {
+            break;
+        }
         if next < 4096 {
-            known.add(best.0, following.best, next as u16);
+            previous = Some((best.0, best.1, next as u16));
             if next == 1 << width {
                 width += 1;
             }
@@ -656,6 +904,7 @@ fn lzw(out: &mut Vec<u8>, pixels: &[Choice], depth: u32, loss: Option<&Loss>, wr
         } else {
             bits.put(clear, width);
             known.clear();
+            previous = None;
             (width, next) = (depth + 1, end + 1);
         }
     }
@@ -665,31 +914,6 @@ fn lzw(out: &mut Vec<u8>, pixels: &[Choice], depth: u32, loss: Option<&Loss>, wr
     }
     bits.put(end, width);
     bits.finish();
-}
-
-/// The continuation of `code` closest to `pixel`. Others that will do go to `ways`.
-fn follow(known: &Known, code: u16, pixel: &Choice, loss: Option<&Loss>, ways: &mut Vec<(u16, usize)>, length: usize) -> u16 {
-    let similar = loss.filter(|_| pixel.slack > 0).map(|l| (&l.apart[pixel.best as usize * 256..][..256], l.limits[pixel.slack as usize]));
-    let (mut found, mut off) = (NONE, i32::MAX);
-    let mut child = known.child[code as usize];
-    while child != NONE {
-        let index = known.last[child as usize];
-        let d = match similar {
-            _ if index == pixel.best => -1,
-            _ if index == pixel.same => 0,
-            Some((row, limit)) if row[index as usize] <= limit => row[index as usize],
-            _ => i32::MAX,
-        };
-        if d < i32::MAX {
-            let other = if d < off { std::mem::replace(&mut found, child) } else { child };
-            off = off.min(d);
-            if other != NONE && ways.len() < WAYS {
-                ways.push((other, length));
-            }
-        }
-        child = known.sibling[child as usize];
-    }
-    found
 }
 
 /// Packs codes, lowest bit first, into blocks of up to 255 bytes.
@@ -933,7 +1157,7 @@ mod tests {
                 e.leave(&pictures[n - 1].0, *start).unwrap();
             }
             before(&mut e);
-            e.picture(p, &ALL, *start).unwrap();
+            e.picture(p, &ALL, *start, pictures.get(n + 1).map(|p| &p.0[..])).unwrap();
         }
         let (out, images, bytes, error) = e.finish(&pictures[pictures.len() - 1].0, end);
         assert!(error.is_none());
@@ -1010,6 +1234,15 @@ mod tests {
         (sum / shown.len() as f64).sqrt()
     }
 
+    /// The same between the means of 4x4 areas, which is what the eye sees of fine detail.
+    fn error_from_afar(shown: &[u32], wanted: &[u32]) -> f64 {
+        let small = |p: &[u32]| -> Vec<u32> {
+            let mean = |x: i32, y: i32, shift: u32| (0..16).map(|i| p[((y * 4 + i / 4) * W + x * 4 + i % 4) as usize] >> shift & 255).sum::<u32>() / 16;
+            (0..W * H / 16).map(|i| (i % (W / 4), i / (W / 4))).map(|(x, y)| mean(x, y, 16) << 16 | mean(x, y, 8) << 8 | mean(x, y, 0)).collect()
+        };
+        error(&small(shown), &small(wanted))
+    }
+
     #[test]
     fn similar_colors_make_it_smaller_and_stay_close() {
         let mut seed = 9u32;
@@ -1021,7 +1254,7 @@ mod tests {
         let size = |level: usize| {
             let mut e = Encoder::new(Memory::default(), W, H, false, Quality::Balanced).unwrap();
             e.level = level;
-            e.picture(&photo, &ALL, 0).unwrap();
+            e.picture(&photo, &ALL, 0, None).unwrap();
             let (out, _, bytes, _) = e.finish(&photo, 5);
             (bytes, error(&decode(&out.0).images[0].0, &photo))
         };
@@ -1032,7 +1265,7 @@ mod tests {
         let flat = canvas(|x, y| if (x / 9 + y / 7) % 2 == 0 { 0xf6f7fb } else { 0xffffff });
         let mut e = Encoder::new(Memory::default(), W, H, false, Quality::Balanced).unwrap();
         e.level = 4;
-        e.picture(&flat, &ALL, 0).unwrap();
+        e.picture(&flat, &ALL, 0, None).unwrap();
         assert!(error(&decode(&e.finish(&flat, 5).0 .0).images[0].0, &flat) < 1.0);
     }
 
@@ -1055,9 +1288,49 @@ mod tests {
         // The very last picture is shown even when the recording ends right after it.
         pictures.truncate(18);
         let d = encode_with(&pictures, 90, false, press, Quality::Balanced);
-        assert!(error(&d.images[d.images.len() - 1].0, &pictures[17].0) < 12.0);
+        let off = error_from_afar(&d.images[d.images.len() - 1].0, &pictures[17].0);
+        assert!(off < 14.0, "off by {off:.1} levels");
         // The better quality leaves nothing out.
         assert_eq!(encode_with(&pictures, 90, false, press, Quality::High).images.len(), 18);
+    }
+
+    #[test]
+    fn what_changes_again_waits_and_nothing_is_forgotten() {
+        let grey = |v: u32| v * 0x01_0101;
+        // The left half flickers a little and then stops; the right one changes once, by
+        // the same little, together with the first flicker.
+        let picture = |left: u32, right: u32| canvas(move |x, _| grey(if x < W / 2 { left } else { right }));
+        let pictures = [(picture(100, 100), 0), (picture(108, 108), 5), (picture(100, 108), 10), (picture(140, 108), 15)];
+        let d = encode_with(&pictures, 60, false, |_| {}, Quality::Balanced);
+        // Only the right half was worth writing at once.
+        assert_eq!(d.rects[1], Rect::new(W / 2, 0, W / 2, H));
+        assert!(error(&d.images[d.images.len() - 1].0, &pictures[3].0) < 1.0);
+        // The better quality writes everything when it happens.
+        assert_eq!(encode_with(&pictures, 60, false, |_| {}, Quality::High).rects[1], ALL);
+    }
+
+    #[test]
+    fn a_late_change_outside_the_next_dirty_area_still_arrives() {
+        // Half of each block changes again, the other half does not, and only the first
+        // half is reported as dirty.
+        let picture = |even: u32, odd: u32| canvas(move |_, y| (if y % 2 == 0 { even } else { odd }) * 0x01_0101);
+        let (a, b, c) = (picture(100, 100), picture(110, 110), picture(120, 110));
+        let mut e = Encoder::new(Memory::default(), W, H, false, Quality::Balanced).unwrap();
+        e.picture(&a, &ALL, 0, Some(&b)).unwrap();
+        e.picture(&b, &ALL, 5, Some(&c)).unwrap();
+        assert_eq!(e.images, 1);
+        e.picture(&c, &Rect::new(0, 0, W, 1), 10, None).unwrap();
+        let d = decode(&e.finish(&c, 15).0 .0);
+        assert!(error(&d.images[d.images.len() - 1].0, &c) < 4.0);
+    }
+
+    #[test]
+    fn edges_between_similar_flat_colors_are_not_blended() {
+        let (a, b) = (0x202020, 0x282828);
+        assert_eq!((blended(a, a, b), blended(a, b, b), blended(a, a, a)), (a, b, a));
+        // Grain is, and a real edge is not.
+        assert_eq!(blended(0x202020, 0x242424, 0x202020), 0x222222);
+        assert_eq!(blended(0x202020, 0xf0f0f0, 0x202020), 0xf0f0f0);
     }
 
     #[test]
@@ -1070,8 +1343,8 @@ mod tests {
     #[test]
     fn new_colors_join_the_header_when_there_is_room() {
         let mut e = Encoder::new(Memory::default(), W, H, false, Quality::High).unwrap();
-        e.picture(&canvas(|_, _| 0x202020), &ALL, 0).unwrap();
-        e.picture(&canvas(|x, _| if x < 9 { 0xff0000 } else { 0x202020 }), &ALL, 5).unwrap();
+        e.picture(&canvas(|_, _| 0x202020), &ALL, 0, None).unwrap();
+        e.picture(&canvas(|x, _| if x < 9 { 0xff0000 } else { 0x202020 }), &ALL, 5, None).unwrap();
         assert_eq!(e.global.as_ref().unwrap().colors, [0x202020, 0xff0000]);
         assert!(e.local.is_none());
         let d = decode(&e.finish(&canvas(|x, _| if x < 9 { 0xff0000 } else { 0x202020 }), 10).0 .0);

@@ -16,6 +16,7 @@ mod gpu;
 mod ipc;
 mod mp4;
 mod nal;
+mod nvenc;
 mod palette;
 mod pointer;
 mod reading;

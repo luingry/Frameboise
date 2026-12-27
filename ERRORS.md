@@ -1,5 +1,24 @@
 # Errors and solutions
 
+## 2026-12-27: NVIDIA's encoder ignores a field of a structure, without an error
+
+- **Symptom:** the QP map per block had no effect in `nvenc.rs`; everything else worked.
+- **Cause:** the codec part of `NV_ENC_PIC_PARAMS` is 1544 bytes, not 1536, so every field after it was 8 bytes early. The driver only checks the version number.
+- **Fix:** `codec: [u64; 193]`, 3360 bytes in all, with a compile-time check of the size.
+- **Prevention:** a size assertion for each structure, and a test with an extreme value for each field after a union: a setting that changes nothing is a wrong offset until proven otherwise.
+
+## 2026-12-27: the engine hangs with NVIDIA's look-ahead
+
+- **Symptom:** with look-ahead on, recording stops for good after some frames.
+- **Cause:** not found. The encoder keeps more frames than its documentation leads to expect, and the pool runs dry.
+- **Fix:** no look-ahead. Temporal adaptive quantization gives most of the gain without it.
+
+## 2026-12-27: a setting looks far better than it is in VMAF
+
+- **Symptom:** 5 B-frames looked like a large gain that nobody could see.
+- **Cause:** VMAF looked at one frame in three, and with groups of six that is always one of the better ones.
+- **Prevention:** sample at a step with no common factor with the group (every 5th for groups of 4), or every frame.
+
 ## 2026-12-26: a window test passes here and times out on GitHub's runner
 
 - **Symptom:** `comes off the screen with a fade and a shadow` timed out only there, and the window it left open made the next tests fail too.

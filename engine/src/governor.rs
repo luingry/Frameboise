@@ -8,7 +8,7 @@ use crate::clock::SECOND;
 const WINDOW: i64 = SECOND / 4;
 
 /// How much the value goes down for each doubling over the peak. In NVIDIA's scale, about
-/// 3.6 is one step of QP, and four steps halve the rate.
+/// 3.6 is one step of QP (3.2 in `quantizer`), and four steps halve the rate.
 const PER_DOUBLING: f64 = 14.0;
 
 /// The most it goes down in one window. Fine grain vanishes all at once below some value,

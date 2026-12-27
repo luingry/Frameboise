@@ -323,7 +323,7 @@ Events: `started`, `progress` (once per second), `warning`, `stopped` (path, dur
 
 1. Copy the region to a pool of 4 to 6 GPU textures. If the pool is full, drop the frame and count it; never queue without limit or stall the game.
 2. Convert to NV12 (BT.709, limited range) and scale with the D3D11 video processor. Even dimensions.
-3. Encode with the vendor's asynchronous H.264 encoder through Media Foundation, on the same D3D11 device, with no copy to system memory. High profile and constant quality, so a still screen spends almost nothing and motion gets what it needs. Compression settings in 4.8.
+3. Encode with the vendor's asynchronous H.264 encoder through Media Foundation, on the same D3D11 device, with no copy to system memory. High profile and constant quality, so a still screen spends almost nothing and motion gets what it needs. Compression settings in 4.8. On NVIDIA cards `nvenc.rs` talks to the driver's own library instead (`nvEncodeAPI64.dll`, part of the driver), and falls back to Media Foundation if anything about it fails.
 4. Try NVIDIA, AMD and Intel through one code path. Without hardware, use Microsoft's software encoder at up to 30 fps and send a `warning`.
 5. Timestamps come from the capture (QPC). Variable frame rate, capped at the chosen fps, with at least one frame per second.
 
@@ -369,14 +369,14 @@ Page: the four functions, one per row with its shortcut, and the recent recordin
 |---|---|---|
 | PNG | Lossless, pixel-identical | Drop the alpha channel when opaque. Use an indexed palette when the image has 256 colors or fewer, common in interfaces. Choose the best filter per row and compress at the highest level. Off the UI thread, within 1 s for 2560x1080 |
 | JPEG (optional) | Quality 90 | Offered for photos and games, where PNG is large. Never the default: it smears text |
-| MP4 | VMAF 95 or more on average, 90 or more at the 1st percentile, against a lossless capture | Constant quality with a peak limit, variable frame rate, B-frames with references, adaptive quantization, look-ahead when offered, keyframes up to 5 s apart |
-| GIF | No visible banding or trails at 100% | Only changed pixels: tight rectangle, unchanged pixels transparent, identical frames merged into a longer delay, one shared palette while it fits, small differences between frames ignored below a visible threshold |
+| MP4 | Interfaces and text: VMAF 92 or more, still areas no worse than before. Motion: no difference found at 300% zoom, and above the owner's own reference (*Smaller files*, section 9). It was VMAF 95 everywhere until 2026-12-27 | Constant quality with a peak limit, variable frame rate, B-frames with references, temporal adaptive quantization, keyframes 5 s apart in motion and up to 15 s when little changes |
+| GIF | No visible banding or trails at 100% | Spend by how long a pixel stays on screen (section 9). Only changed pixels: tight rectangle, unchanged pixels transparent, identical frames merged into a longer delay, one shared palette while it fits, small differences between frames ignored below a visible threshold |
 
 - **Calibrate, do not guess.** Capture four lossless clips once (text and scrolling, a browser, a game, a video playing) and sweep the quality value for H.264 and HEVC. Keep the smallest file that meets the floor, and record the table here. The clips stay out of the repository.
 - **B-frames** need decode and composition times in the muxer (`ctts`). Design `mp4.rs` for them from the start.
 - **Fragments and keyframes are separate.** Fragments stay at 2 s for crash safety while keyframes go up to 5 s apart. Check that an unfinalized file still opens; if it does not, align both at 2 s and note the size cost.
 - **Hardware encoders compress less than slow software ones.** Do not re-encode after stopping to win that back: it would break R15. A later, optional "Compress" button on the result card could, at the user's request.
-- **Encoder control.** Media Foundation may not expose every option above for each vendor. Check it in probe (b). If NVIDIA's encoder is held back, consider its native API, whose library ships with the driver, and bring the measured gain to the owner before adding that path.
+- **Encoder control.** Media Foundation may not expose every option above for each vendor. Check it in probe (b). If NVIDIA's encoder is held back, consider its native API, whose library ships with the driver, and bring the measured gain to the owner before adding that path. *Done on 2026-12-27: the owner allowed any rewrite, and it is about 40% smaller.*
 - **Resolution** stays original for video. Reducing it is a visible loss, so it is only ever the user's choice.
 
 ## 5. Phases
@@ -514,7 +514,7 @@ A quick web search found no app named Frameboise. Trademarks and domains were no
 
 These clips are generated. The real ones that 4.8 asks for (desktop, browser, game, video) are still to be captured by the owner. A gradient with faint noise was left out: the encoder removes the noise at every value, so it stays near VMAF 85.
 
-**High quality since 0.4.0 (R35).** 70 met every VMAF floor and still looked soft: VMAF hardly notices thin colored text. In QP, 55 is 29, 70 is 25, 90 is 19 and 100 is 16. A rendered page with small text in many colors, photos and scrolling, 2560x1080 at 60 fps, H.264 on NVIDIA's encoder; PSNR in dB for luma and one chroma plane:
+**High quality since 0.4.0 (R35).** 70 met every VMAF floor and still looked soft: VMAF hardly notices thin colored text. In QP, 55 is 29, 70 is 25, 90 is 19 and 100 is 16 (through Media Foundation; see *Smaller files* for NVIDIA's own interface). A rendered page with small text in many colors, photos and scrolling, 2560x1080 at 60 fps, H.264 on NVIDIA's encoder; PSNR in dB for luma and one chroma plane:
 
 | Value | kbps | VMAF mean / 1st percentile | PSNR Y / U |
 |---|---|---|---|
@@ -528,11 +528,43 @@ HEVC at 90: 4307 kbps, 48.9 / 46.2 dB. Microsoft's software encoder: QP 24 at 70
 
 **The peak limit** is accepted by NVIDIA's encoder and ignored at constant quality: a full-screen scene with heavy grain reached 408 Mbps at 95, for a limit of 83. Its peak-constrained mode holds the limit but starts blurred (QP 22 to 30) and undershoots to 31 Mbps. So `engine/src/governor.rs` watches the rate every 250 ms and lowers the value, never below Balanced, while it is over the limit. The same scene settles at about 81 Mbps in HEVC and between 50 and 90 in H.264. The other clips never reach it.
 
-**GIF size since 2026-12-26.** Balanced uses similar colors that compress better, a budget of 600 KB/s that raises the tolerance and halves the rate under full-screen motion, and refines the picture once it stands still. 1280x720, 20 fps, 3 s: camera pan 14.48 to 4.48 MB (ffmpeg without dithering 17.74, default dithering 24.64); interface scrolling 2.01 to 1.53 MB (ffmpeg 3.53). High stays without the budget.
+**GIF size since 2026-12-26.** Balanced uses similar colors that compress better, a budget of 600 KB/s (360 since 2026-12-27) that raises the tolerance and halves the rate under full-screen motion, and refines the picture once it stands still. 1280x720, 20 fps, 3 s: camera pan 14.48 to 4.48 MB (ffmpeg without dithering 17.74, default dithering 24.64); interface scrolling 2.01 to 1.53 MB (ffmpeg 3.53). High stays without the budget.
 
 **GIF before that change, against ffmpeg's `palettegen`/`paletteuse`** (1280x720, 20 fps, 4 s, no dithering): text 3.84 vs 4.04 MB, fractal 18.67 vs 21.24, testsrc2 4.09 vs 4.10, grain 27.00 vs 50.92 (at a lower PSNR, 46.3 vs 50.7 dB).
 
-**What NVIDIA's encoder accepts through Media Foundation:** constant quality, peak limit, buffer, GOP size, reference count, forced key frames, CABAC. It refuses B-frames, look-ahead, multipass, adaptive mode and content type. The native API would be the way to those; per 4.8 that is the owner's decision.
+**What NVIDIA's encoder accepts through Media Foundation:** constant quality, peak limit, buffer, GOP size, reference count, forced key frames, CABAC. It refuses B-frames, look-ahead, multipass, adaptive mode and content type. The native API is the way to those, and is used since 2026-12-27.
+
+**Smaller files (2026-12-27).** The owner asked for 40% less without a visible loss, having taken a 60 MB recording to 22 MB with Tamarillo and hardly noticed. That setting (CRF 28) is VMAF 74 on the same game clip, so it is the reference for what is acceptable in motion.
+
+*Video*, NVIDIA's own interface against Media Foundation, 1280x540 at 60 fps, real recordings and a synthetic text clip. Size change, then VMAF before and after:
+
+| Clip | H.264 Balanced | H.264 High | HEVC Balanced | HEVC High |
+|---|---|---|---|---|
+| Game A | -50%, 86.6 to 80.2 | -30%, 95.7 to 94.9 | -53%, 88.0 to 81.1 | -34%, 95.7 to 94.5 |
+| Game B | -47%, 88.1 to 82.3 | -33%, 94.8 to 93.8 | - | - |
+| Game C | -47%, 86.4 to 78.4 | -42%, 96.3 to 94.7 | - | - |
+| Scrolling text | -20%, 93.9 to 93.3 | -15%, same | -7%, 93.9 to 92.8 | -1%, same |
+| Desktop | -28%, 92.8 to 92.9 | -32%, same | -28%, 93.0 to 93.9 | -33%, 95.9 to 96.4 |
+
+- Settings: 3 B-frames with the middle one as a reference, constant QP (P 32 in Balanced and 21 in High, B +4, I -3), the chip's temporal adaptive quantization. The loss sits in what moves (about 2 dB); still areas stay within 1 dB.
+- Tried without a gain: 5 and 7 B-frames, a map of quality per block made on the GPU, spatial adaptive quantization. Look-ahead hangs.
+- Encoding takes the same time (2560x1080: 9.7 ms per frame before and after). Through Media Foundation nothing changes, except fewer key frames when little moves.
+
+*GIF*, 20 fps, against the encoder of 0.6.0:
+
+| Clip | Balanced | High |
+|---|---|---|
+| Games, three clips | -32%, -44%, -31% | -25%, -14%, -22% |
+| Game, 640x360 | -35% | -26% |
+| Scrolling text | -34% | -27% |
+| Desktop | -30% | -9% |
+| Interface with windows that fade (the owner's) | -26% | -12% |
+
+- A picture waits for the one after it. 8x8 blocks that hardly differ and change again are left to the next one; large changes get 63 colors, which shortens every code; what stays is refined.
+- A sequence may start with a similar color, not only continue with one. Errors in brightness have to even out nearby, and errors in color weigh less.
+- The floor for interfaces: the window animations are most of the file, and going from 63 to 31 colors gives 5% more with a visible tint. 40% there means fewer images per second.
+- Balanced takes up to 25% more processor than before in full-screen motion, High about 15%.
+- **On the real screen**, 5 s at a time, 2560x1080: H.264 and HEVC at 60 fps lost no frame and closed the file in 53 and 69 ms; GIF at the default 960 px wide lost none and closed in 17 ms. A GIF at the full 2560 px can lose images in busy scenes, as before.
 
 **Copying text, 2026-12-26**, whole engine process, on rendered interfaces: 1320x800 138 ms and 57 MB at its peak, 2560x1440 307 ms and 151 MB, 1320x7200 1.04 s and 145 MB with every repeated line found once. Names, prices and accents came out right; what fails is the very small (a "+3.1%" at 13 px) and an icon now and then read as a letter.
 

@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,13 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.7.0",
+      "notes": [
+        "Much smaller videos on NVIDIA graphics cards: game recordings take about half the space in Balanced and about a third less in High, with no difference you would notice while watching.",
+        "Smaller GIFs: about a quarter to 45% less in Balanced. What stops moving is refined right after."
+      ]
+    },
     {
       "version": "0.6.0",
       "notes": [

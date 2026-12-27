@@ -11,7 +11,7 @@ use crate::ipc::{EngineError, OsContext, Result};
 use crate::record::Totals;
 use std::fs::File;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -22,6 +22,9 @@ use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THR
 /// Frames on their way to the encoder. When it falls behind, new ones are skipped and
 /// the image on display simply lasts longer.
 const SLOTS: usize = 3;
+
+/// How long a picture waits for the one after it, which tells what is only passing.
+const PATIENCE: Duration = Duration::from_millis(150);
 
 enum Message {
     /// The changed area is in the staging texture `slot`.
@@ -56,6 +59,8 @@ impl GifSink {
             give_back,
             control: control.clone(),
             picture: vec![0; (w * h) as usize],
+            pending: None,
+            next: vec![0; (w * h) as usize],
             w,
             fps: fps as i64,
             last: None,
@@ -95,6 +100,10 @@ struct Worker {
     give_back: Sender<usize>,
     control: Arc<Control>,
     picture: Vec<u32>,
+    /// Changed area and start of `picture` while it waits for the one after it.
+    pending: Option<(Rect, u32)>,
+    /// The newest picture, complete once `read` returns.
+    next: Vec<u32>,
     w: i32,
     fps: i64,
     /// Number of the last image on the grid of the frame rate.
@@ -105,7 +114,17 @@ impl Worker {
     fn run(mut self, receiver: &Receiver<Message>) -> (File, Option<Totals>) {
         let mut broken = false;
         loop {
-            match receiver.recv() {
+            let message = match self.pending {
+                Some(_) => receiver.recv_timeout(PATIENCE),
+                None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match message {
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Err(e) = self.settle(None) {
+                        broken = true;
+                        self.control.fail(e);
+                    }
+                }
                 Ok(Message::Frame { slot, dirty, time }) => {
                     let result = if broken { Ok(()) } else { self.frame(slot, &dirty, time) };
                     if let Err(e) = result {
@@ -134,9 +153,25 @@ impl Worker {
         let number = self.last.map_or(0, |l| self.number(time).max(l + 1));
         self.last = Some(number);
         let start = self.start(number);
-        self.encoder.leave(&self.picture, start)?;
         self.read(slot, dirty)?;
-        self.encoder.picture(&self.picture, dirty, start)?;
+        self.settle(Some(start))?;
+        for y in dirty.y..dirty.bottom() {
+            let at = (y * self.w + dirty.x) as usize;
+            self.picture[at..at + dirty.w as usize].copy_from_slice(&self.next[at..at + dirty.w as usize]);
+        }
+        self.pending = Some((*dirty, start));
+        Ok(())
+    }
+
+    /// Encodes the picture that was waiting. `next` is when the one after it starts, if it
+    /// has come.
+    fn settle(&mut self, next: Option<u32>) -> Result<()> {
+        if let Some((dirty, start)) = self.pending.take() {
+            self.encoder.picture(&self.picture, &dirty, start, next.map(|_| &self.next[..]))?;
+        }
+        if let Some(next) = next {
+            self.encoder.leave(&self.picture, next)?;
+        }
         self.control.frames.store(self.encoder.images, Ordering::Relaxed);
         self.control.bytes.store(self.encoder.bytes(), Ordering::Relaxed);
         Ok(())
@@ -161,13 +196,16 @@ impl Worker {
                 let start = (map.pData as *const u8).add(y as usize * map.RowPitch as usize + dirty.x as usize * 4);
                 std::slice::from_raw_parts(start as *const u32, dirty.w as usize)
             };
-            self.picture[to..to + dirty.w as usize].copy_from_slice(row);
+            self.next[to..to + dirty.w as usize].copy_from_slice(row);
         }
         unsafe { context.Unmap(staging, 0) };
         Ok(())
     }
 
-    fn finish(self, duration: i64) -> (File, Option<Totals>) {
+    fn finish(mut self, duration: i64) -> (File, Option<Totals>) {
+        if let Err(e) = self.settle(None) {
+            self.control.fail(e);
+        }
         // Never shorter than the start of the last image.
         let last = self.last.map_or(0, |l| self.start(l + 1));
         let total = ((duration + SECOND / 200) / (SECOND / 100)).max(0) as u32;
