@@ -154,6 +154,24 @@ namespace Frameboise.DevHost
                 }
             }
 
+            // Two open: only the one in use has controls.
+            var below = new EditorController(EditorState.For(SamplePicture.Desktop()).WithCrop(places["editor-8-small-above"]), new FrameboiseSettings().Tools);
+            var above = new EditorController(EditorState.For(SamplePicture.Desktop()).WithCrop(new PixelRect(1100, 640, 520, 300)), new FrameboiseSettings().Tools);
+            var both = new Grid { Children = { View(below, out EditorView unused), View(above, out EditorView used) } };
+            used.Background = null;
+            unused.SetActive(false);
+            using (Host(both, Desk.Width, Desk.Height))
+            {
+                Pump(700);
+                Save(both, "editor-16-several-1", 1);
+                used.SetActive(false);
+                Pump(500);
+                Save(both, "editor-16-several-2-none-in-use", 1);
+                unused.PointerAt(new Point(700, 500));
+                Pump(500);
+                Save(both, "editor-16-several-3-pointer", 1);
+            }
+
             // Coming off the screen: as the picker left it, on the way, and there.
             controller = new EditorController(EditorState.For(SamplePicture.Desktop()).WithCrop(places["editor-8-small-above"]), new FrameboiseSettings().Tools);
             using (Host(View(controller, out EditorView arriving), Desk.Width, Desk.Height))

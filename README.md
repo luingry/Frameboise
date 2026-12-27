@@ -101,6 +101,7 @@ The capture is cut out and pinned over your desktop, where it was, lifted from i
 - **Ctrl + wheel** zooms, **Space + drag** moves the view, **Ctrl + 0** goes back to 100%.
 - **Ctrl + Z** and **Ctrl + Y** undo and redo, **Ctrl + D** duplicates, **Ctrl + [** and **Ctrl + ]** change what is on top, and the arrow keys nudge.
 - **Ctrl + C** copies the finished image and **Ctrl + S** saves it; both close the capture, unless you turn that off in the settings. **Ctrl + Shift + S** asks where to save, as PNG or JPEG.
+- **Several captures** can be open at once: a new one leaves the others as they are. Only the one with the focus, or under the pointer, shows its controls. They all step off the screen while you choose, scroll or record a new capture, and then come back.
 - **Right-click** anywhere on the capture discards it at once, changes included. **Esc** closes it too, but asks first if there are changes you neither copied nor saved.
 
 ## Copying text

@@ -33,6 +33,7 @@ namespace Frameboise.Tests
         public static readonly Dictionary<string, Action> Opening = new Dictionary<string, Action>
         {
             ["Opening: shortcuts, then the page, in a new process"] = Open,
+            ["Memory: several captures open"] = Several, // here because the other process is close to its minute
         };
 
         private static void Session()
@@ -52,6 +53,25 @@ namespace Frameboise.Tests
                     Report("editor closed", Resting);
                 }
                 window.Close();
+                Check(host.Errors.Count == 0, string.Join("; ", host.Errors));
+            }
+        }
+
+        /// <summary>Each one that stays open costs its pixels, and gives them back.</summary>
+        private static void Several()
+        {
+            using (var host = new Host("several"))
+            {
+                var open = new List<EditorWindow>();
+                for (int i = 1; i <= 3; i++)
+                {
+                    open.Add(Shoot(host, host.Entry.Controller));
+                    Pump(2000);
+                    Report(i + " captures open");
+                }
+                open.ForEach(e => e.CloseNow());
+                Pump(2000);
+                Report("all of them closed", Resting);
                 Check(host.Errors.Count == 0, string.Join("; ", host.Errors));
             }
         }

@@ -9,6 +9,8 @@ namespace Frameboise.Native
     {
         public const int WM_HOTKEY = 0x0312;
         public const int WM_MOUSEACTIVATE = 0x0021;
+        public const int WM_NCHITTEST = 0x0084;
+        public const int HTTRANSPARENT = -1;
         public const int MA_NOACTIVATE = 3;
         public const uint MOD_NOREPEAT = 0x4000;
         public const int ERROR_HOTKEY_ALREADY_REGISTERED = 1409;

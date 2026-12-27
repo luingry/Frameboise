@@ -62,6 +62,8 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R33. (2026-12-26) A right click with the editor open closes it and discards the capture, without asking.
 - R34. (2026-12-26) A new capture slides from where it was taken to the center of its screen, in about 400 ms.
 - R35. (2026-12-26) High quality video keeps thin details sharp, with no visible noise.
+- R36. (2026-12-27) Several screenshots can be open at once: a new capture does not close the previous one.
+- R37. (2026-12-27) The controls only show while the focus or the pointer is on the screenshot.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -210,7 +212,9 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 ### 4.3 Editor (R5 to R14)
 
-**Window.** Borderless and transparent, over every monitor the area touches, showing only the cut-out area, at 100% and at first in the same place. The picker stays up until the editor's first frame is painted, so nothing blinks. That frame is what the picker showed; then, in 300 ms (`Motion.Lift`), the frozen screen around the area fades out while the shadow and the handles fade in. The area's own pixels do not fade: they are already in view, and it would blink. A scrolling screenshot opens somewhere else, so all of it fades in. The base image is all of those monitors and the area is its crop, so it can be moved or enlarged later. Meanwhile the picture slides from where it was taken to the center of the monitor that holds most of it, in 400 ms (R34, `Motion.Center`, `EditorCanvas.CenterIn`). The controls appear at once at the destination. In a direction in which the area is larger than the monitor it does not move, and a press, a zoom or a pan on the way stops it where it is. It stays on top of other applications, except when it covers at least 90% of a monitor, a question is open or a full-screen game is in front; then it goes right behind, with the edits kept. One editor at a time: a new capture closes it, or asks when there are edits.
+**Window.** Borderless and transparent, over every monitor the area touches, showing only the cut-out area, at 100% and at first in the same place. The picker stays up until the editor's first frame is painted, so nothing blinks. That frame is what the picker showed; then, in 300 ms (`Motion.Lift`), the frozen screen around the area fades out while the shadow and the handles fade in. The area's own pixels do not fade: they are already in view, and it would blink. A scrolling screenshot opens somewhere else, so all of it fades in. The base image is all of those monitors and the area is its crop, so it can be moved or enlarged later. Meanwhile the picture slides from where it was taken to the center of the monitor that holds most of it, in 400 ms (R34, `Motion.Center`, `EditorCanvas.CenterIn`). The controls appear at once at the destination. In a direction in which the area is larger than the monitor it does not move, and a press, a zoom or a pan on the way stops it where it is. It stays on top of other applications, except when it covers at least 90% of a monitor, a question is open or a full-screen game is in front; then it goes right behind, with the edits kept.
+
+**Several at once (R36).** A new capture leaves the open ones as they are, edits included. They leave the screen from the shortcut until the area is chosen, or until a scrolling screenshot or a recording ends (`CaptureController.StepAsideAsync`): pinned at the center, they would cover what comes next. So they never show in a capture. A new one stops 32 px down and to the right of any other with the same center (`EditorCanvas.Cascade`), when there is room. A window that takes the mouse everywhere, as with a tool active, gives it up over another capture (`EditorWindow.OnMessage`). On closing, each one saves only the tool options changed in it.
 
 **Discarding (R33).** A right click anywhere in the editor, its controls and the open question included, closes it with no question and nothing copied. It acts on release, and only if the button was also pressed there: closing on the press would send the release to the application below, which would open its menu. During a drag with another button it is ignored.
 
@@ -218,7 +222,7 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 **Rendering.** One `EditorCanvas` with a `DrawingVisual` per element; only the changed one redraws. Zoom and pan are a transform. Nearest-neighbor at 100% and above, high quality below.
 
-**Controls.** Two floating bars: options of the active tool (they cross-fade when the tool changes) with the size of the area, and tools, undo, redo, zoom level (only when not 100%), Save, Copy (primary) and Close. Above the area when they fit, else below, else over its top edge, always on the monitor that holds most of it (`ControlsPlacement`). They follow the area and can be dragged by their background, after which they follow it from the place they were given, and turn see-through while something is drawn below them. They fade out while the picture moves or its edges are dragged, and return on release or after 0.4 s of rest.
+**Controls.** Two floating bars: options of the active tool (they cross-fade when the tool changes) with the size of the area, and tools, undo, redo, zoom level (only when not 100%), Save, Copy (primary) and Close. Above the area when they fit, else below, else over its top edge, always on the monitor that holds most of it (`ControlsPlacement`). They follow the area and can be dragged by their background, after which they follow it from the place they were given, and turn see-through while something is drawn below them. They fade out while the picture moves or its edges are dragged, and return on release or after 0.4 s of rest. They only show while the capture has the focus or the pointer (R37); without the focus, they stay 0.4 s after the pointer leaves, to give it time to come back.
 
 | Tool | Key | Options | Wheel (range) |
 |---|---|---|---|
@@ -539,3 +543,4 @@ HEVC at 90: 4307 kbps, 48.9 / 46.2 dB. Microsoft's software encoder: QP 24 at 70
 6. Scrolling screenshots: Chrome or Edge, Explorer in details and icons, an Electron app, a page with a fixed header, a page that loads more at the end, a full-screen area with one monitor and with two, with and without SmoothMice.
 7. Copying the text of a browser, a PDF, a video and a game, from the editor and with T in the picker.
 8. Sleep, monitor unplugged, UAC prompt and full disk during a recording.
+9. Several captures open at once: the controls follow the focus and the pointer, a new capture hides them and they come back, clicks reach each one with a tool active.

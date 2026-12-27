@@ -34,7 +34,9 @@ namespace Frameboise
         private readonly MemoryCare _memory;
         private HotkeyWindow _hotkeys;
         private AreaPicker _picker;
-        private EditorWindow _editor; // at most one: it covers the screen
+        private readonly List<EditorWindow> _editors = new List<EditorWindow>();
+        private List<EditorWindow> _aside = new List<EditorWindow>(); // off the screen while a capture is taken
+        private EditorWindow _asideActive; // the one of them that had the focus
         private Recorder _recorder;
         private ScrollShot _scroll;
         private Notice _notice;
@@ -91,7 +93,10 @@ namespace Frameboise
             _picker?.Dispose();
             _picker = null;
             _notice?.CloseNow();
-            _editor?.CloseNow();
+            foreach (EditorWindow editor in _editors.ToList())
+            {
+                editor.CloseNow();
+            }
             foreach (ResultCard card in _cards.ToList())
             {
                 card.CloseNow();
@@ -119,7 +124,7 @@ namespace Frameboise
         /// <summary>Not used for a while: only the shortcuts stay.</summary>
         private bool Unload()
         {
-            if (_picker == null || _busy || _picker.IsOpen || _editor != null || _recorder != null)
+            if (_picker == null || _busy || _picker.IsOpen || _recorder != null)
             {
                 return false;
             }
@@ -175,7 +180,7 @@ namespace Frameboise
                     return;
                 }
                 MonitorInfo game = Settings.Current.Games == GameMode.WholeScreen ? FullscreenState.GameMonitor() : null;
-                if (game == null && !await FinishEditorAsync())
+                if (game == null && !await StepAsideAsync())
                 {
                     return;
                 }
@@ -206,6 +211,7 @@ namespace Frameboise
             finally
             {
                 _busy = false;
+                ComeBack();
                 Rest();
             }
         }
@@ -247,6 +253,7 @@ namespace Frameboise
                 }
                 finally
                 {
+                    ComeBack(); // below the picker, which then uncovers them
                     _picker?.Release();
                 }
             }
@@ -331,11 +338,12 @@ namespace Frameboise
             long start = Diagnostics.Now();
             var painted = new TaskCompletionSource<bool>();
             var editor = new EditorWindow(shot, Settings, _hotkeys.Handle, _engine);
-            _editor = editor;
+            _editors.Add(editor);
+            editor.Others = () => _editors.Where(e => e != editor);
             editor.SavedAndClosed += path => _context.Notify(Strings.Format("Message.Saved", path), NotificationKind.Success);
             editor.Closed += (s, e) =>
             {
-                _editor = null;
+                _editors.Remove(editor);
                 Rest();
                 if (picked && editor.ClosedWhileActive)
                 {
@@ -353,23 +361,45 @@ namespace Frameboise
         }
 
         /// <summary>
-        /// Before a new capture, the open editor goes away, or asks when that would lose edits. False to not capture.
+        /// The open captures leave the screen while a new one is taken: they would cover what it is about. False when the
+        /// module stopped meanwhile.
         /// </summary>
-        private async Task<bool> FinishEditorAsync()
+        private async Task<bool> StepAsideAsync()
         {
-            if (_editor == null)
+            _aside = _editors.Where(e => e.CanStepAside).ToList();
+            _asideActive = _aside.FirstOrDefault(e => e.IsActive);
+            if (_aside.Count == 0)
             {
                 return true;
             }
-            if (_editor.IsDirty)
+            foreach (EditorWindow editor in _aside.OrderBy(e => e.IsActive)) // the focus goes straight to the application below
             {
-                _editor.BringForward();
-                _editor.Close(); // asks
-                return false;
+                editor.StepAside();
             }
-            _editor.CloseNow();
             await Task.Delay(MenuCloseMs); // out of the picture
             return _picker != null;
+        }
+
+        /// <summary>They return as they were, and so does the focus if no new capture took it.</summary>
+        private void ComeBack()
+        {
+            List<EditorWindow> aside = _aside;
+            EditorWindow active = _asideActive;
+            _aside = new List<EditorWindow>();
+            _asideActive = null;
+            ComeBack(aside);
+            if (active != null && _editors.Contains(active) && !_editors.Any(e => e.IsActive))
+            {
+                active.BringForward();
+            }
+        }
+
+        private void ComeBack(IEnumerable<EditorWindow> aside)
+        {
+            foreach (EditorWindow editor in aside.Where(_editors.Contains))
+            {
+                editor.ComeBack();
+            }
         }
 
         /// <summary>The whole monitor to the clipboard with no window over the game; the editor waits for its end.</summary>
@@ -399,20 +429,13 @@ namespace Frameboise
             AfterGame(() => EditLater(new Shot(image, monitor.Bounds, monitor.Bounds, new[] { monitor }, taken)));
         }
 
-        /// <summary>Opens a picture taken over a game, after the one being edited, if any.</summary>
+        /// <summary>Opens a picture taken over a game.</summary>
         private void EditLater(Shot shot)
         {
-            if (_picker == null)
+            if (_picker != null) // not stopped meanwhile
             {
-                return; // stopped meanwhile
+                _ = EditAsync(shot, picked: false);
             }
-            if (_editor != null && _editor.IsDirty)
-            {
-                _editor.Closed += (s, e) => _context.Dispatcher.BeginInvoke(new Action(() => EditLater(shot)));
-                return;
-            }
-            _editor?.CloseNow();
-            _ = EditAsync(shot, picked: false);
         }
 
         /// <summary>The engine's picture of a monitor, or null when it cannot take one. Any worker thread.</summary>
@@ -454,9 +477,11 @@ namespace Frameboise
         private void Record(CaptureKind kind, MonitorInfo monitor, PixelRect area, bool quiet)
         {
             var recorder = new Recorder(_engine, Settings.Current, kind, monitor, area, quiet);
+            var aside = new List<EditorWindow>();
             recorder.Finished += (file, note) =>
             {
                 _recorder = null;
+                ComeBack(aside);
                 Rest();
                 StatusChanged?.Invoke();
                 if (quiet)
@@ -471,6 +496,13 @@ namespace Frameboise
             };
             _recorder = recorder;
             recorder.Start();
+            if (_recorder == recorder)
+            {
+                // The open captures stay out of the recording too, and return when it ends.
+                aside.AddRange(_aside);
+                _aside.Clear();
+                _asideActive = null;
+            }
             StatusChanged?.Invoke();
         }
 

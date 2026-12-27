@@ -53,7 +53,9 @@ namespace Frameboise.Tests
             ["Module: a failed recording says so and leaves nothing"] = FailedRecording,
             ["Module: stopping while the picker opens leaves no window"] = StopWhilePicking,
             ["Module: scrolls an area and opens the tall picture"] = Scrolls,
-            ["Module: a new capture replaces the open one, unless it has edits"] = CaptureAgain,
+            ["Module: a new capture leaves the open ones as they are"] = CaptureAgain,
+            ["Module: open captures stay out of a recording"] = RecordAgain,
+            ["Editor window: several at once, controls only for the one in use"] = Several,
             ["Result card: shows and leaves"] = Card,
             ["Result card: not saved yet, it waits and asks before discarding"] = UnsavedCard,
         };
@@ -570,33 +572,147 @@ namespace Frameboise.Tests
             {
                 CaptureController controller = host.Entry.Controller;
                 EditorWindow first = Shoot(host, controller);
+                Annotate(first);
                 EditorWindow second = Shoot(host, controller);
-                Check(!first.IsVisible && second.IsVisible, "the first one had nothing to lose");
-                var view = (EditorView)second.Content;
-                view.Controller.SetTool(ToolKind.Rectangle);
-                view.Controller.PointerDown(new Point(40, 40), ModifierKeys.None, 6, 4);
-                view.Controller.PointerMove(new Point(200, 160), ModifierKeys.None, 3);
-                view.Controller.PointerUp();
-                Pump(100);
+                Check(first.IsVisible && second.IsVisible, "both stay open");
+                Check(!((EditorView)first.Content).IsQuestionOpen, "and nothing is asked: no edit is lost");
+                WaitFor(() => first.Content is EditorView view && view.Opacity == 1, "the first one is back in view");
+                Check(second.IsActive && !first.IsActive, "the new one has the focus");
+                WaitFor(() => ((EditorView)second.Content).Controls.Opacity == 1 && ((EditorView)first.Content).Controls.Opacity == 0, "and is the only one with controls");
+
+                // While the next one is chosen they are off the screen; canceled, they return as they were.
                 controller.Capture(CaptureKind.Screenshot);
-                Pump(500);
-                Check(second.IsVisible && view.IsQuestionOpen, "asks instead of losing the edits");
-                Equal(1, Visible().Count, "and no picker over it");
+                WaitFor(() => Visible().Any(w => !(w is EditorWindow)) || host.Errors.Count > 0, "picker");
+                Equal(0, Visible().OfType<EditorWindow>().Count(), "out of the picture");
+                Press(Visible().First(), Key.Escape);
+                WaitFor(() => Visible().OfType<EditorWindow>().Count() == 2 && Visible().Count == 2, "both are back");
+                WaitFor(() => second.IsActive, "and the focus is where it was");
+                Check(((EditorView)first.Content).Controller.IsDirty, "with the edits");
+
+                second.CloseNow();
+                Check(first.IsVisible, "closing one leaves the other");
                 Check(host.Errors.Count == 0, string.Join("; ", host.Errors));
+                Shoot(host, controller);
             }
             Pump(200);
-            Equal(0, Visible().Count, "stopping closes it");
+            Equal(0, Visible().Count, "stopping closes all of them");
         }
 
-        private static EditorWindow Shoot(Host host, CaptureController controller)
+        private static void RecordAgain()
         {
-            List<EditorWindow> before = Visible().OfType<EditorWindow>().ToList();
+            using (var host = new Host("aside"))
+            {
+                CaptureController controller = host.Entry.Controller;
+                EditorWindow editor = Shoot(host, controller);
+                controller.Capture(CaptureKind.Video);
+                WaitFor(() => Visible().Any(w => !(w is EditorWindow)) || host.Errors.Count > 0, "picker");
+                Press(Visible().First(w => !(w is EditorWindow)), Key.Enter);
+                WaitFor(() => controller.IsRecording, "recording");
+                Check(!editor.IsVisible, "not in the recording");
+                WaitFor(() => !controller.IsRecording || Directory.Exists(host.Videos) && Directory.GetFiles(host.Videos).Length > 0, "started or failed");
+                if (controller.IsRecording)
+                {
+                    controller.Capture(CaptureKind.Video);
+                }
+                WaitFor(() => !controller.IsRecording && editor.IsVisible, "back when it ends");
+            }
+            WaitFor(() => Visible().Count == 0, "no window left");
+        }
+
+        private static void Several()
+        {
+            using (var owner = new HotkeyWindow())
+            {
+                var settings = new SettingsStore(null);
+                var open = new List<EditorWindow>();
+                EditorWindow Next(PixelRect area)
+                {
+                    var place = new PixelRect(0, 0, 640, 400);
+                    BitmapSource picture = EditorTests.Paint(640, 400, dc => dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(0, 0, 640, 400)));
+                    var editor = new EditorWindow(new Shot(picture, place, area, MonitorInfo.All(), DateTime.Now), settings, owner.Handle, null);
+                    editor.Others = () => open.Where(e => e != editor);
+                    bool painted = false;
+                    editor.Open(() => painted = true);
+                    WaitFor(() => painted && ((EditorView)editor.Content).Surface.Canvas.Remaining.Length == 0, "in place");
+                    open.Add(editor);
+                    editor.BringForward();
+                    return editor;
+                }
+                EditorView ViewOf(EditorWindow editor) => (EditorView)editor.Content;
+                Rect Picture(EditorWindow editor) => ViewOf(editor).Surface.Canvas.SheetArea;
+
+                EditorWindow a = Next(new PixelRect(0, 0, 200, 100)), b = Next(new PixelRect(300, 200, 200, 100)), c = Next(new PixelRect(0, 0, 200, 100));
+                double step = Theme.Number("Editor.Cascade");
+                Check((Picture(b).TopLeft - Picture(a).TopLeft - new Vector(step, step)).Length < 2, $"the second one is not right over the first: {Picture(a)}, {Picture(b)}");
+                Check((Picture(c).TopLeft - Picture(b).TopLeft - new Vector(step, step)).Length < 2, "nor the third over either");
+                EditorWindow whole = Next(new PixelRect(0, 0, 640, 400)), again = Next(new PixelRect(0, 0, 640, 400));
+                Equal(Picture(whole), Picture(again), "one as large as the screen has nowhere to go");
+                whole.CloseNow();
+                again.CloseNow();
+                open.Remove(whole);
+                open.Remove(again);
+
+                // The controls: for the one with the focus or under the pointer.
+                a.BringForward();
+                WaitFor(() => a.IsActive && ViewOf(a).Controls.Opacity == 1 && ViewOf(b).Controls.Opacity == 0 && ViewOf(c).Controls.Opacity == 0, "only the one with the focus has controls");
+                Check(!ViewOf(b).Controls.IsHitTestVisible, "hidden, they take no click");
+                ViewOf(b).PointerAt(new Point(Picture(b).Left - 20, Picture(b).Top + 20));
+                Pump(100);
+                Equal(0.0, ViewOf(b).Controls.Opacity, "its shadow is not the picture");
+                ViewOf(b).PointerAt(new Point(Picture(b).Left + 20, Picture(b).Top + 20));
+                WaitFor(() => ViewOf(b).Controls.Opacity == 1, "shown with the pointer over it");
+                ViewOf(b).PointerLeft();
+                Pump(150);
+                ViewOf(b).PointerAt(new Point(Picture(b).Left - 10, Picture(b).Top - 5));
+                Pump(700);
+                Equal(1.0, ViewOf(b).Controls.Opacity, "it came back in time, on the way to the controls");
+                ViewOf(b).PointerLeft();
+                WaitFor(() => ViewOf(b).Controls.Opacity == 0, "gone after the pointer");
+                Equal(1.0, ViewOf(a).Controls.Opacity, "the focus still counts");
+
+                // With a tool active the window takes the mouse everywhere, but not over another capture.
+                double dpi = ViewOf(a).Surface.Canvas.Dpi;
+                bool Passes(Point p) => SendMessage(a.Handle, NativeMethods.WM_NCHITTEST, IntPtr.Zero, new IntPtr((int)(p.Y * dpi) << 16 | (int)(p.X * dpi))).ToInt64() == NativeMethods.HTTRANSPARENT;
+                ViewOf(a).Controller.SetTool(ToolKind.Rectangle);
+                Pump(300);
+                Point onlyC = Picture(c).BottomRight - new Vector(4, 4), shared = Picture(a).BottomRight - new Vector(4, 4);
+                Check(!ViewOf(a).ControlsBounds.Contains(onlyC), "the test's point is free");
+                Check(Passes(onlyC), "the mouse goes to the other capture");
+                Check(!Passes(shared), "not where this one is above it");
+                Check(!Passes(new Point(2, Picture(a).Bottom + 20)), "nor where there is no other: a tool draws there");
+
+                // Each one remembers only what was changed in it.
+                ViewOf(b).Controller.SetTool(ToolKind.Rectangle);
+                ViewOf(b).Controller.ChangeStyle(s => s.WithSize(17));
+                b.CloseNow();
+                ViewOf(a).Controller.SetTool(ToolKind.Arrow);
+                ViewOf(a).Controller.ChangeStyle(s => s.WithSize(23));
+                a.CloseNow();
+                c.CloseNow();
+                Equal(17.0, settings.Current.StyleOf(ToolKind.Rectangle).Size, "kept, although another one closed later");
+                Equal(23.0, settings.Current.StyleOf(ToolKind.Arrow).Size, "and what that one changed");
+            }
+        }
+
+        private static void Annotate(EditorWindow editor)
+        {
+            var view = (EditorView)editor.Content;
+            view.Controller.SetTool(ToolKind.Rectangle);
+            view.Controller.PointerDown(new Point(40, 40), ModifierKeys.None, 6, 4);
+            view.Controller.PointerMove(new Point(200, 160), ModifierKeys.None, 3);
+            view.Controller.PointerUp();
+            Pump(100);
+        }
+
+        internal static EditorWindow Shoot(Host host, CaptureController controller)
+        {
+            List<Window> before = Visible();
             controller.Capture(CaptureKind.Screenshot);
-            WaitFor(() => Visible().Any(w => !(w is EditorWindow)) || host.Errors.Count > 0, "picker");
-            Press(Visible().First(w => !(w is EditorWindow)), Key.Enter);
-            WaitFor(() => Visible().Count == 1 && Visible().OfType<EditorWindow>().Except(before).Any(), "editor in its place");
+            WaitFor(() => Visible().Except(before).Any() || host.Errors.Count > 0, "picker");
+            Press(Visible().Except(before).First(), Key.Enter);
+            WaitFor(() => Visible().OfType<EditorWindow>().Except(before).Any() && Visible().Count == before.Count + 1, "editor, and the ones before it");
             Pump(50);
-            return Visible().OfType<EditorWindow>().Single();
+            return Visible().OfType<EditorWindow>().Except(before).Cast<EditorWindow>().Single();
         }
 
         private static void UnsavedCard()
@@ -708,6 +824,7 @@ namespace Frameboise.Tests
                     Check(view.Surface.Canvas.Zoom < 1 && shown.Top >= 0 && (narrowest || shown.Bottom <= view.ActualHeight), "reduced to be all in view: " + shown);
                     view.HandleKey(Key.D0, ModifierKeys.Control, '0');
                     Equal(1.0, view.Surface.Canvas.Zoom, "100%");
+                    ((EditorWindow)Visible().Single()).CloseNow();
 
                     // The shortcut again ends it early; Cancel leaves nothing.
                     ScrollTests.Page first = page;
@@ -718,6 +835,7 @@ namespace Frameboise.Tests
                     Pump(300);
                     view = (EditorView)Visible().Single().Content;
                     Check(view.Controller.State.Picture.PixelHeight < first.Content.Length / first.Width, "shorter");
+                    ((EditorWindow)Visible().Single()).CloseNow();
                     ScrollTests.Page other = page;
                     StartScrolling(host, controller, () => page == other ? null : page);
                     Window panel = Visible().FirstOrDefault();
@@ -848,6 +966,9 @@ namespace Frameboise.Tests
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CreateProcess(string application, StringBuilder line, IntPtr process, IntPtr thread, bool inherit, uint flags, IntPtr environment, string folder, ref STARTUPINFO startup, out PROCESS_INFORMATION information);
+
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
         [DllImport("kernel32.dll")]
         private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);

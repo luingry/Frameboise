@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -59,7 +60,7 @@ namespace Frameboise.Editor
 
     /// <summary>
     /// The editor over the screen: the captured area cut out, sliding from where it was taken to the center, with the controls floating
-    /// next to it and the live desktop around. Also copy, save and the question before losing edits.
+    /// next to it and the live desktop around. Several can be open; only the one in use shows its controls. Also copy, save and the question before losing edits.
     /// </summary>
     internal sealed class EditorWindow : ScreenWindow
     {
@@ -75,6 +76,8 @@ namespace Frameboise.Editor
         private bool _reading;
         private bool _rightDown;     // the right button went down here
         private readonly Engine _engine;
+        private readonly ToolStyle[] _styles;   // as they were when it opened
+        private readonly string[] _colors;
 
         /// <param name="clipboardOwner">A window that outlives this one, so the copied image survives closing.</param>
         /// <param name="engine">What reads the text of the picture.</param>
@@ -85,9 +88,11 @@ namespace Frameboise.Editor
             _clipboardOwner = clipboardOwner;
             _shot = shot;
             _engine = engine;
+            _styles = settings.Current.Tools;
+            _colors = settings.Current.RecentColors;
             _controller = new EditorController(
-                EditorState.For(shot.Image).WithCrop(shot.Area.Offset(-shot.Bounds.Left, -shot.Bounds.Top)), settings.Current.Tools);
-            _view = new EditorView(_controller, settings.Current.RecentColors);
+                EditorState.For(shot.Image).WithCrop(shot.Area.Offset(-shot.Bounds.Left, -shot.Bounds.Top)), _styles);
+            _view = new EditorView(_controller, _colors);
             UseLayoutRounding = true;
             Icon = AppIcon();
             Content = _view;
@@ -97,7 +102,11 @@ namespace Frameboise.Editor
             _view.CloseAnswered += OnCloseAnswered;
             _view.CloseRequested += Close;
             _view.SetSaveTip(settings.Current.AutoSave ? Strings.Format("Edit.Save.Tip.Auto", settings.Current.EffectiveSaveFolder) : Strings.Get("Edit.Save.Tip"));
+            HwndSource.FromHwnd(Handle).AddHook(OnMessage);
         }
+
+        /// <summary>The other open captures.</summary>
+        public Func<IEnumerable<EditorWindow>> Others { get; set; } = Enumerable.Empty<EditorWindow>;
 
         /// <summary>Saved to this path, and the editor closed.</summary>
         public event Action<string> SavedAndClosed;
@@ -134,10 +143,41 @@ namespace Frameboise.Editor
             {
                 _view.Surface.Canvas.Focus();
             }
+            _view.SetActive(IsActive); // Windows may refuse the focus
+        }
+
+        /// <summary>It is on the screen and nothing else depends on it.</summary>
+        public bool CanStepAside => IsVisible && !_inDialog && WindowState != WindowState.Minimized;
+
+        /// <summary>Leaves the screen for a new capture, as it is, until <see cref="ComeBack"/>.</summary>
+        public void StepAside()
+        {
+            _view.ForgetPointer();
+            _view.BeginAnimation(OpacityProperty, null);
+            _view.Opacity = 0;
+            Uncover();
+        }
+
+        public void ComeBack() => Reappear();
+
+        /// <summary>The center of the picture on the desktop.</summary>
+        public Point Center
+        {
+            get
+            {
+                Rect area = _view.Surface.Canvas.RestingArea;
+                double scale = _view.Surface.Canvas.Dpi;
+                return new Point(_shot.Window.Left + (area.X + area.Width / 2) * scale, _shot.Window.Top + (area.Y + area.Height / 2) * scale);
+            }
         }
 
         protected override void OnScale(double scale)
         {
+            if (!_arrived)
+            {
+                _view.Surface.Canvas.Occupied = Others().Select(o => o.Center)
+                    .Select(p => new Point((p.X - _shot.Window.Left) / scale, (p.Y - _shot.Window.Top) / scale)).ToList();
+            }
             Rect[] screens = _shot.Monitors.Select(m => Scaled(m.Bounds.Offset(-_shot.Window.Left, -_shot.Window.Top), scale)).ToArray();
             if (_shot.IsTall)
             {
@@ -158,7 +198,13 @@ namespace Frameboise.Editor
 
         protected override void OnPainted()
         {
+            if (_arrived)
+            {
+                Theme.Fade(_view, 1);
+                return;
+            }
             _arrived = true;
+            _view.Opacity = 1;
             _view.Surface.Canvas.Arrive();
         }
 
@@ -231,7 +277,17 @@ namespace Frameboise.Editor
             _view.SetActive(false);
             if (!_inDialog)
             {
-                Dispatcher.BeginInvoke(new Action(StepBack), DispatcherPriority.Background);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    StepBack();
+                    if (FullscreenState.GameMonitor() != null)
+                    {
+                        foreach (EditorWindow other in Others())
+                        {
+                            other.StepBack();
+                        }
+                    }
+                }), DispatcherPriority.Background);
             }
         }
 
@@ -255,8 +311,12 @@ namespace Frameboise.Editor
             base.OnClosed(e);
             _settings.Update(s =>
             {
-                s.Tools = _controller.Styles.ToArray();
-                s.RecentColors = _view.RecentColors.ToArray();
+                // Only what was changed here: another capture may have changed the rest meanwhile.
+                s.Tools = s.Tools.Select((style, i) => ReferenceEquals(_controller.Styles[i], _styles[i]) ? style : _controller.Styles[i]).ToArray();
+                if (!_view.RecentColors.SequenceEqual(_colors))
+                {
+                    s.RecentColors = _view.RecentColors.Concat(s.RecentColors).Distinct(StringComparer.OrdinalIgnoreCase).Take(FrameboiseSettings.MaxRecentColors).ToArray();
+                }
             });
             Content = null; // the picture is large: do not wait for the window's own collection
         }
@@ -277,6 +337,34 @@ namespace Frameboise.Editor
             {
                 Restack(front);
             }
+        }
+
+        /// <summary>
+        /// With a tool active, the whole window takes the mouse, and so does the shadow. Over another capture it is for that
+        /// one: Windows then asks the next window of this thread.
+        /// </summary>
+        private IntPtr OnMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message == NativeMethods.WM_NCHITTEST)
+            {
+                long at = lParam.ToInt64();
+                var p = new Point((short)(at & 0xFFFF), (short)((at >> 16) & 0xFFFF));
+                if (!_view.Holds(ToView(p)) && Others().Any(o => o.IsPinnedAt(p)))
+                {
+                    handled = true;
+                    return new IntPtr(NativeMethods.HTTRANSPARENT);
+                }
+            }
+            return IntPtr.Zero;
+        }
+
+        /// <summary>Not one that went behind another application: what is seen there is the application.</summary>
+        private bool IsPinnedAt(Point p) => CanStepAside && NativeMethods.IsTopmost(Handle) && _view.Shows(ToView(p));
+
+        private Point ToView(Point p)
+        {
+            double scale = _view.Surface.Canvas.Dpi;
+            return new Point((p.X - _shot.Window.Left) / scale, (p.Y - _shot.Window.Top) / scale);
         }
 
         private void Restack(IntPtr after) => NativeMethods.SetWindowPos(Handle, after, 0, 0, 0, 0,

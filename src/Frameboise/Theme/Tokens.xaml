@@ -29,6 +29,10 @@
     <sys:Double x:Key="Editor.ControlsMargin">10</sys:Double>
     <!-- They hide while the area moves, and come back after it stays still for this long. -->
     <Duration x:Key="Editor.ControlsRest">0:0:0.4</Duration>
+    <!-- Without the focus, they stay this long after the pointer leaves: time to come back. -->
+    <Duration x:Key="Editor.ControlsLinger">0:0:0.4</Duration>
+    <!-- A new capture stops this far from the center of another one, so both are seen. -->
+    <sys:Double x:Key="Editor.Cascade">32</sys:Double>
     <!-- Over the area while something is drawn below them. -->
     <sys:Double x:Key="Editor.ControlsFaded">0.18</sys:Double>
     <!-- How much of the picture stays on the screen, however far it is moved. -->

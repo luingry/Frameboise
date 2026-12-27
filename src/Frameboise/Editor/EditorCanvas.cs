@@ -112,6 +112,9 @@ namespace Frameboise.Editor
 
         public BlurCache Blurs { get; }
 
+        /// <summary>The centers of the other open captures, on this canvas. A new one does not stop exactly over them.</summary>
+        public IReadOnlyList<Point> Occupied { get; set; } = Array.Empty<Point>();
+
         public double Zoom => _zoom;
 
         /// <summary>DIPs per image pixel.</summary>
@@ -182,6 +185,7 @@ namespace Frameboise.Editor
             _zoom = Math.Min(1, Math.Max(fit, Theme.Number("Editor.TallWidth") / width));
             _place = (Vector)taken;
             _offset = new Vector(screen.Left + (screen.Width - width * _zoom) / 2, screen.Top + top + Math.Max(0, (screen.Height - top - margin - height * _zoom) / 2));
+            _offset += Cascade(new Rect(_offset.X, _offset.Y, width * _zoom, height * _zoom), screen);
             Place();
         }
 
@@ -192,9 +196,30 @@ namespace Frameboise.Editor
         public void CenterIn(Rect screen)
         {
             Rect area = SheetArea;
-            _target = Snap(_offset + new Vector(
+            var way = new Vector(
                 area.Width > screen.Width ? 0 : screen.Left + (screen.Width - area.Width) / 2 - area.Left,
-                area.Height > screen.Height ? 0 : screen.Top + (screen.Height - area.Height) / 2 - area.Top));
+                area.Height > screen.Height ? 0 : screen.Top + (screen.Height - area.Height) / 2 - area.Top);
+            _target = Snap(_offset + way + Cascade(Rect.Offset(area, way), screen));
+        }
+
+        /// <summary>Steps down and to the right, while they stay on the screen, until no other capture has the same center.</summary>
+        private Vector Cascade(Rect area, Rect screen)
+        {
+            double step = Theme.Number("Editor.Cascade");
+            double across = Math.Max(0, screen.Right - area.Right), down = Math.Max(0, screen.Bottom - area.Bottom);
+            var center = new Point(area.X + area.Width / 2, area.Y + area.Height / 2);
+            for (int i = 0; ; i++)
+            {
+                var shift = new Vector(Math.Min(across, i * step), Math.Min(down, i * step));
+                if (Occupied.All(p => (p - (center + shift)).Length >= step / 2))
+                {
+                    return shift;
+                }
+                if (i * step >= Math.Max(across, down))
+                {
+                    return default; // no room left: over the first one again
+                }
+            }
         }
 
         /// <summary>How the first frame looks, before <see cref="Arrive"/>.</summary>

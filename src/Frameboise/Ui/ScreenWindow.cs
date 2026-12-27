@@ -45,8 +45,15 @@ namespace Frameboise.Ui
             Show();
             Place(); // a move between monitors of different DPI makes WPF resize the window once
             OnScale(VisualTreeHelper.GetDpi(this).DpiScaleX);
-            _frames = 0;
-            CompositionTarget.Rendering += OnRendering;
+            AwaitFrame();
+        }
+
+        /// <summary>Shows again what <see cref="Uncover"/> hid, in the same place, without taking the focus.</summary>
+        protected void Reappear()
+        {
+            Cloak(true);
+            Show();
+            AwaitFrame();
         }
 
         /// <summary>Disappears at once and drops what was waiting for the first frame.</summary>
@@ -91,6 +98,13 @@ namespace Frameboise.Ui
             NativeMethods.SetWindowPos(Handle, NativeMethods.HWND_TOPMOST, Bounds.Left, Bounds.Top, Bounds.Width, Bounds.Height, NativeMethods.SWP_NOACTIVATE);
 
         private void Cloak(bool on) => NativeMethods.SetDwm(Handle, NativeMethods.DWMWA_CLOAK, on ? 1 : 0);
+
+        private void AwaitFrame()
+        {
+            _frames = 0;
+            CompositionTarget.Rendering -= OnRendering;
+            CompositionTarget.Rendering += OnRendering;
+        }
 
         /// <summary>The second tick means the first frame was handed over.</summary>
         private void OnRendering(object sender, EventArgs e)

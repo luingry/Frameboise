@@ -44,6 +44,9 @@ namespace Frameboise.Editor
         private Rect? _framed;       // the area at its last movement in the current drag
         private bool _framing;       // it is moving
         private readonly DispatcherTimer _rest = new DispatcherTimer(DispatcherPriority.Input); // runs once after each movement, only during such a drag
+        private bool _active = true;  // the editor has the focus
+        private bool _hovered;       // the pointer is on the capture or its controls, or was a moment ago
+        private readonly DispatcherTimer _leave = new DispatcherTimer(DispatcherPriority.Input); // runs once after the pointer leaves
         private Vector? _grip;       // the controls are held by their background
         private bool _dragging;      // and were really dragged, not just clicked
 
@@ -75,6 +78,10 @@ namespace Frameboise.Editor
             Controls.MouseLeave += (s, e) => PlaceControls();
             _rest.Interval = Theme.Get<Duration>("Editor.ControlsRest").TimeSpan;
             _rest.Tick += (s, e) => EndFraming();
+            _leave.Interval = Theme.Get<Duration>("Editor.ControlsLinger").TimeSpan;
+            _leave.Tick += (s, e) => SetHovered(false);
+            PreviewMouseMove += (s, e) => PointerAt(e.GetPosition(this));
+            MouseLeave += (s, e) => PointerLeft();
             Refresh();
         }
 
@@ -152,11 +159,62 @@ namespace Frameboise.Editor
         /// <summary>Nothing of the editor but the picture and its controls stays over another application.</summary>
         public void SetActive(bool active)
         {
+            _active = active;
             _surface.Canvas.IsActive = active;
             if (!active)
             {
                 CloseColors();
             }
+            UpdatePresence();
+        }
+
+        /// <summary>The controls are only for the capture in use: the one with the focus or under the pointer.</summary>
+        private bool IsAttended => _active || _hovered;
+
+        /// <summary>The pointer is over the window. Its shadow is not the capture, but on the way to the controls it counts.</summary>
+        internal void PointerAt(Point p)
+        {
+            if (_hovered || Shows(p))
+            {
+                _leave.Stop();
+                SetHovered(true);
+            }
+        }
+
+        internal void PointerLeft()
+        {
+            if (_hovered)
+            {
+                _leave.Stop();
+                _leave.Start();
+            }
+        }
+
+        /// <summary>The capture leaves the screen for a while: the pointer is no longer on it.</summary>
+        internal void ForgetPointer() => SetHovered(false);
+
+        private void SetHovered(bool hovered)
+        {
+            if (!hovered)
+            {
+                _leave.Stop();
+            }
+            if (hovered != _hovered)
+            {
+                _hovered = hovered;
+                UpdatePresence();
+            }
+        }
+
+        /// <summary>The finished picture or the controls are at this point, for the user to see.</summary>
+        internal bool Shows(Point p) => _surface.Canvas.SheetArea.Contains(p) || (IsAttended && ControlsBounds.Contains(p));
+
+        /// <summary>The mouse at this point is for this capture, even with another one below.</summary>
+        internal bool Holds(Point p)
+        {
+            double reach = Theme.Number("Editor.HandleHit");
+            return IsQuestionOpen || PopupLayer.Visibility == Visibility.Visible || _surface.IsTyping || _controller.IsBusy || Shows(p)
+                || Rect.Inflate(_surface.Canvas.SheetArea, reach, reach).Contains(p);
         }
 
         protected override void OnRenderSizeChanged(SizeChangedInfo info)
@@ -542,7 +600,10 @@ namespace Frameboise.Editor
             {
                 Canvas.SetLeft(Controls, at.X);
                 Canvas.SetTop(Controls, at.Y);
-                Theme.Enter(Controls);
+                if (_presence > 0)
+                {
+                    Theme.Enter(Controls);
+                }
                 return;
             }
             if (Controls.Opacity < 0.05)
@@ -585,11 +646,15 @@ namespace Frameboise.Editor
             UpdatePresence();
         }
 
-        /// <summary>What is being drawn matters more than the controls over it, and a moving area more than any controls.</summary>
+        /// <summary>
+        /// What is being drawn matters more than the controls over it, and a moving area more than any controls. A capture
+        /// that is not in use has none.
+        /// </summary>
         private void UpdatePresence()
         {
             bool covering = _surface.Canvas.IsMouseCaptured && !_controller.CropDraft.HasValue && ControlsBounds.IntersectsWith(_surface.Canvas.SheetArea);
-            double presence = _framing ? 0 : covering ? Theme.Number("Editor.ControlsFaded") : 1;
+            Controls.IsHitTestVisible = IsAttended;
+            double presence = _framing || !IsAttended ? 0 : covering ? Theme.Number("Editor.ControlsFaded") : 1;
             if (presence != _presence)
             {
                 _presence = presence;

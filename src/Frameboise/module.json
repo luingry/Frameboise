@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,14 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.5.0",
+      "notes": [
+        "Several screenshots open at once: a new capture no longer closes the ones before it, edits included.",
+        "The toolbar only shows for the screenshot you are using: the one with the focus or under the pointer.",
+        "Open screenshots leave the screen while you take a new capture or record, and come back afterwards."
+      ]
+    },
     {
       "version": "0.4.0",
       "notes": [
