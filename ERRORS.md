@@ -1,5 +1,12 @@
 # Errors and solutions
 
+## 2026-12-26: a window test passes here and times out on GitHub's runner
+
+- **Symptom:** `comes off the screen with a fade and a shadow` timed out only there, and the window it left open made the next tests fail too.
+- **Cause:** the runner has the animations of Windows off, so the capture is in the center before the first callback. The test took that place for the starting point.
+- **Fix:** the test measures where the picture is, not how far it went.
+- **Prevention:** `Theme.Animates` lets the tests answer for Windows, and that test runs both ways. Anything animated needs both. When many window tests fail together, the first one is the cause.
+
 ## 2026-12-26: high quality video is soft in fine details, with faint noise around text
 
 - **Symptom:** thin colored text and lines lost sharpness in High, although the calibration said VMAF 97.

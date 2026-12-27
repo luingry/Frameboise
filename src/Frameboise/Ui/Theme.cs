@@ -21,9 +21,12 @@ namespace Frameboise.Ui
 
         public static Color Color(string key) => Get<Color>(key);
 
+        /// <summary>Whether Windows animates. Tests answer for it, to see both.</summary>
+        internal static Func<bool> Animates { get; set; } = () => SystemParameters.ClientAreaAnimation;
+
         /// <summary>Token duration, or zero when Windows animations are turned off (accessibility).</summary>
         public static Duration Duration(string key) =>
-            SystemParameters.ClientAreaAnimation ? Get<Duration>(key) : new Duration(TimeSpan.Zero);
+            Animates() ? Get<Duration>(key) : new Duration(TimeSpan.Zero);
 
         public static IEasingFunction Ease(string key) => Get<IEasingFunction>(key);
 

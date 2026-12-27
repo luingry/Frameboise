@@ -44,7 +44,8 @@ namespace Frameboise.Tests
         {
             ["Clipboard: image as PNG and bitmap, file as a drop"] = Clipboards,
             ["Editor window: copy, the question before losing edits, settings kept"] = EditorWindows,
-            ["Editor window: comes off the screen with a fade and a shadow"] = Arriving,
+            ["Editor window: comes off the screen with a fade and a shadow"] = () => Arriving(true),
+            ["Editor window: the same with the animations of Windows off"] = () => Arriving(false),
             ["Editor window: the controls leave while the area moves"] = MovingArea,
             ["Editor window: in place, saves by itself where the settings say"] = SavingInPlace,
             ["Module: idle uses no processor, timer or process"] = Idle,
@@ -368,11 +369,24 @@ namespace Frameboise.Tests
             return editor;
         }
 
-        private static void Arriving()
+        private static void Arriving(bool animated)
+        {
+            Func<bool> windows = Theme.Animates;
+            Theme.Animates = () => animated;
+            try
+            {
+                ArrivingWith(animated);
+            }
+            finally
+            {
+                Theme.Animates = windows;
+            }
+        }
+
+        private static void ArrivingWith(bool animated)
         {
             using (var owner = new HotkeyWindow())
             {
-                bool animated = SystemParameters.ClientAreaAnimation;
                 var area = new PixelRect(110, 90, 120, 40);
                 var editor = new EditorWindow(new Shot(Picture(), Place, area, MonitorInfo.All(), DateTime.Now), new SettingsStore(null), owner.Handle, null);
                 EditorCanvas canvas = ((EditorView)editor.Content).Surface.Canvas;
@@ -428,7 +442,7 @@ namespace Frameboise.Tests
                 WaitFor(() => canvas.Remaining.Length == 0, "in the center");
                 Check(Near(MiddleOf(canvas.SheetArea), new Point(Place.Width / 2, Place.Height / 2)), $"the center of what shows it: {canvas.SheetArea}");
                 Equal(waiting, view.ControlsBounds, "the controls were already waiting there");
-                area = area.Offset((int)Math.Round((canvas.SheetArea.Left - start.Left) * dpi), (int)Math.Round((canvas.SheetArea.Top - start.Top) * dpi));
+                area = new PixelRect(Place.Left + (int)Math.Round(canvas.SheetArea.Left * dpi), Place.Top + (int)Math.Round(canvas.SheetArea.Top * dpi), area.Width, area.Height);
                 WaitFor(() => canvas.Lift == 1 && At(150, area.Bottom + 3) < 1, "arrived, and the frozen screen gone");
                 double near = At(150, area.Bottom + 3), far = At(150, area.Bottom + 30), beyond = At(150, area.Bottom + 75);
                 Check(near > 0.3 && far > 0 && far < near && beyond == 0, $"a shadow that fades away from the picture: {near:0.00}, {far:0.00}, {beyond:0.00}");
