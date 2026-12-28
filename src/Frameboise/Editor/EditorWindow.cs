@@ -508,6 +508,7 @@ namespace Frameboise.Editor
                 Filter = Strings.Get("Save.Png") + "|*.png|" + Strings.Get("Save.Jpeg") + "|*.jpg",
                 DefaultExt = ".png",
                 AddExtension = true,
+                RestoreDirectory = true, // the host's current folder is not ours to change
                 InitialDirectory = settings.EffectiveImageFolder,
             };
             _inDialog = true;

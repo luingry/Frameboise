@@ -112,6 +112,7 @@ namespace Frameboise
         public void Dispose()
         {
             Stop();
+            _engine.Dispose();
             Settings.Changed -= OnSettingsChanged;
         }
 

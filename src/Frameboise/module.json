@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,14 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.8.2",
+      "notes": [
+        "A recording that is interrupted is no longer lost: the usual card shows what was saved until then.",
+        "If the recorder stops responding after you end a recording, Frameboise recovers by itself and you can record again.",
+        "Settings are kept when another program is holding their file while Frameboise starts."
+      ]
+    },
     {
       "version": "0.8.1",
       "notes": [

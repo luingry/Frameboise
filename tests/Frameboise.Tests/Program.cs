@@ -22,7 +22,9 @@ namespace Frameboise.Tests
         public static string Repository { get; private set; }
 
         [STAThread]
-        private static int Main(string[] args)
+        private static int Main(string[] args) => AppDomain.CurrentDomain.FriendlyName == EngineStandIn.Name ? EngineStandIn.Run(args) : RunTests(args);
+
+        private static int RunTests(string[] args)
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; // pack URIs need one
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/SwissTechKnife.Sdk;component/Theme/Theme.xaml") });

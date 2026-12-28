@@ -1,5 +1,23 @@
 # Errors and solutions
 
+## 2026-12-28: "Finishing…" for good, and no new recording can start
+
+- **Symptom:** found while reading the code, reproduced with an engine that does not answer. The shortcut only asked the same engine to stop again.
+- **Cause:** the module waited for the engine's output to close, with no limit.
+- **Fix:** `RecorderSession.WatchAsync`: from the request to end, the engine may take as long as it writes (`GetProcessIoCounters`); after a minute without a byte it is ended, and what is left of the file goes to the card. The probe has a limit too, and the short commands end with the module.
+- **Prevention:** `EngineStandIn` is an engine that misbehaves on request. Never put a recording in a kill-on-close job: the engine completes the file after its host is gone.
+
+## 2026-12-28: settings back to the defaults after a start
+
+- **Symptom:** found while reading the code: a `settings.json` that another program was holding at the start counted as damaged, and closing wrote the defaults over it.
+- **Fix:** `SettingsStore` tells "cannot be read now" from "damaged". It tries again for a moment, and then keeps the changes in memory until the file can be read. Closing writes nothing when nothing changed.
+
+## 2026-12-28: the test of the recording log fails now and then
+
+- **Symptom:** `Recording: the log tells how one went...` fails with a sharing violation, or misses lines that were logged.
+- **Cause:** the test read the log over and over with `File.ReadAllText`, which keeps the writer out meanwhile; `LogFile` then drops those lines.
+- **Fix:** the test opens it with `FileShare.ReadWrite` and pauses between reads.
+
 ## 2026-12-28: a test never sees the app's window open on the invisible desktop
 
 - **Symptom:** `App: opens once...` timed out waiting for the window, although `Frameboise.exe` had opened it.

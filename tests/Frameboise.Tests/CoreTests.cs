@@ -23,6 +23,9 @@ namespace Frameboise.Tests
             ["Shortcuts: a conflict is named, and replacing takes it from the other"] = Conflicts,
             ["Settings: round trip, normalization and .bak"] = SettingsStoreWorks,
             ["Settings: without a folder nothing is written"] = SettingsInMemory,
+            ["Settings: a file that cannot be read for now is never replaced"] = SettingsHeld,
+            ["Settings: nothing is written when nothing changed"] = SettingsUntouched,
+            ["Programs start by their full path, and dialogs keep the current folder"] = FullPaths,
             ["Log: details stay in the module's file, which does not grow without end"] = Log,
             ["Tool styles: wheel steps, limits and colors"] = ToolStyles,
             ["Format: time and sizes in both languages"] = Formats,
@@ -263,6 +266,87 @@ namespace Frameboise.Tests
             store.Update(s => s.VideoRate = 30);
             store.Flush();
             Equal(30, store.Current.VideoRate, "kept in memory");
+        }
+
+        private static void SettingsHeld()
+        {
+            string folder = Path.Combine(Root, "settings held");
+            var before = new SettingsStore(folder);
+            before.Update(s => s.GifRate = 25);
+            before.Flush();
+            string file = Path.Combine(folder, "settings.json"), content = File.ReadAllText(file);
+
+            var untouched = new SettingsStore(folder);
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                untouched.Load();
+            }
+            untouched.Flush();
+            Equal(content, File.ReadAllText(file), "stays as it was");
+
+            var changed = new SettingsStore(folder);
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                changed.Load();
+                changed.Update(s => s.VideoRate = 30);
+                Equal(30, changed.Current.VideoRate, "a change works at once");
+                changed.Flush();
+            }
+            Equal(content, File.ReadAllText(file), "nothing written while it was held");
+            changed.Update(s => s.Hevc = true);
+            changed.Flush();
+            var again = new SettingsStore(folder);
+            again.Load();
+            Check(again.Current.GifRate == 25 && again.Current.VideoRate == 30 && again.Current.Hevc, "the changes go on top of what was there");
+
+            // A broken file whose backup is held: the backup is still the user's.
+            File.WriteAllText(file, "{ broken");
+            string backup = file + ".bak", kept = File.ReadAllText(backup);
+            var broken = new SettingsStore(folder);
+            using (new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                broken.Load();
+                broken.Update(s => s.Microphone = true);
+                broken.Flush();
+            }
+            Equal(kept, File.ReadAllText(backup), "the backup stays");
+            broken.Flush();
+            Check(broken.Current.GifRate == 25 && broken.Current.Microphone, "and is used as soon as it can be read");
+        }
+
+        private static void SettingsUntouched()
+        {
+            string folder = Path.Combine(Root, "settings untouched");
+            var store = new SettingsStore(folder);
+            store.Load();
+            store.Flush();
+            Check(!Directory.Exists(folder), "no file of defaults");
+            store.Update(s => s.VideoRate = 30);
+            store.Flush();
+            DateTime past = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            string file = Path.Combine(folder, "settings.json");
+            File.SetLastWriteTimeUtc(file, past);
+            var again = new SettingsStore(folder);
+            again.Load();
+            again.Flush();
+            Equal(past, File.GetLastWriteTimeUtc(file), "written at");
+        }
+
+        private static void FullPaths()
+        {
+            Check(Path.IsPathRooted(Frameboise.Recording.Launcher.Explorer) && File.Exists(Frameboise.Recording.Launcher.Explorer), Frameboise.Recording.Launcher.Explorer);
+            int dialogs = 0;
+            foreach (string file in Directory.GetFiles(Path.Combine(Repository, "src"), "*.cs", SearchOption.AllDirectories))
+            {
+                string source = File.ReadAllText(file);
+                Check(!Regex.IsMatch(source, @"(Process\.Start|ProcessStartInfo)\(\s*"""), "a program by its name in " + file);
+                foreach (Match dialog in Regex.Matches(source, @"new [\w.]*(Save|Open)FileDialog\b.*?\};", RegexOptions.Singleline))
+                {
+                    dialogs++;
+                    Check(dialog.Value.Contains("RestoreDirectory = true"), "a dialog that changes the current folder in " + file);
+                }
+            }
+            Equal(2, dialogs, "dialogs");
         }
 
         private static void ToolStyles()

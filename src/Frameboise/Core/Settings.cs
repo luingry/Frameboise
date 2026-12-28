@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
@@ -243,15 +244,19 @@ namespace Frameboise.Core
 
     /// <summary>
     /// settings.json in the module data folder. Writes are atomic (temp file + replace) and keep the previous
-    /// file as settings.json.bak, which is used if the main file is ever unreadable.
+    /// file as settings.json.bak, which is used if the main file is ever unreadable. A file that is only held or
+    /// refused for now is never replaced: changes wait until it was read.
     /// </summary>
     public sealed class SettingsStore
     {
+        private const int ReadAttempts = 6;
+        private const int ReadPauseMs = 50;
         private readonly string _path;
         private readonly object _gate = new object();
         private readonly object _saveGate = new object();
         private FrameboiseSettings _current = new FrameboiseSettings();
         private FrameboiseSettings _saved;
+        private List<Action<FrameboiseSettings>> _waiting; // changes made while the file cannot be read; null once it was
 
         /// <param name="dataDirectory">Null keeps the settings in memory only (snapshots and tests).</param>
         public SettingsStore(string dataDirectory)
@@ -276,11 +281,20 @@ namespace Frameboise.Core
 
         public void Load()
         {
-            FrameboiseSettings loaded = TryRead(_path) ?? TryRead(_path == null ? null : _path + ".bak") ?? new FrameboiseSettings();
-            loaded.Normalize();
-            lock (_gate)
+            FrameboiseSettings loaded = Read(out bool held);
+            for (int attempt = 1; held && attempt < ReadAttempts; attempt++)
             {
-                _current = loaded;
+                System.Threading.Thread.Sleep(ReadPauseMs); // an antivirus or a backup lets go in a moment
+                loaded = Read(out held);
+            }
+            lock (_saveGate)
+            {
+                lock (_gate)
+                {
+                    _current = loaded;
+                    _waiting = held ? new List<Action<FrameboiseSettings>>() : null;
+                }
+                _saved = loaded; // nothing to write until something changes
             }
         }
 
@@ -289,10 +303,15 @@ namespace Frameboise.Core
             FrameboiseSettings next;
             lock (_gate)
             {
-                next = _current.Clone();
-                change(next);
-                next.Normalize();
-                _current = next;
+                _waiting?.Add(change);
+                if (!TryCatchUp())
+                {
+                    FrameboiseSettings changed = _current.Clone();
+                    change(changed);
+                    changed.Normalize();
+                    _current = changed;
+                }
+                next = _current;
             }
             // Disk work off the caller's (UI) thread; writes are serialized and the newest snapshot wins.
             System.Threading.Tasks.Task.Run(() => Save(next));
@@ -300,7 +319,36 @@ namespace Frameboise.Core
         }
 
         /// <summary>Synchronous save, for tests and shutdown.</summary>
-        public void Flush() => Save(Current);
+        public void Flush()
+        {
+            lock (_gate)
+            {
+                if (_waiting?.Count > 0)
+                {
+                    TryCatchUp();
+                }
+            }
+            Save(Current);
+        }
+
+        /// <summary>The file could not be read before: when it can be now, the changes made since go on top of it.</summary>
+        private bool TryCatchUp()
+        {
+            if (_waiting == null)
+            {
+                return false;
+            }
+            FrameboiseSettings read = Read(out bool held);
+            if (held)
+            {
+                return false;
+            }
+            _waiting.ForEach(change => change(read));
+            read.Normalize();
+            _current = read;
+            _waiting = null;
+            return true;
+        }
 
         private void Save(FrameboiseSettings settings)
         {
@@ -313,6 +361,14 @@ namespace Frameboise.Core
                 if (!ReferenceEquals(settings, Current) || ReferenceEquals(settings, _saved))
                 {
                     return; // a newer snapshot is queued behind us, or this one is already on disk
+                }
+                lock (_gate)
+                {
+                    if (_waiting != null)
+                    {
+                        Diagnostics.Log?.Warn("Settings not saved: the file there could not be read yet");
+                        return;
+                    }
                 }
                 try
                 {
@@ -351,11 +407,32 @@ namespace Frameboise.Core
             }
         }
 
-        private static FrameboiseSettings TryRead(string path)
+        /// <summary>The file, else its backup, else the defaults.</summary>
+        /// <param name="held">One of them is there but cannot be read now, so this may not be what the user has.</param>
+        private FrameboiseSettings Read(out bool held)
+        {
+            held = false;
+            FrameboiseSettings read = _path == null ? null : TryRead(_path, ref held) ?? TryRead(_path + ".bak", ref held);
+            read = read ?? new FrameboiseSettings();
+            read.Normalize();
+            return read;
+        }
+
+        private static FrameboiseSettings TryRead(string path, ref bool held)
         {
             try
             {
-                return path != null && File.Exists(path) ? Deserialize(File.ReadAllText(path, Encoding.UTF8)) : null;
+                return Deserialize(File.ReadAllText(path, Encoding.UTF8));
+            }
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+            {
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Diagnostics.Log?.Warn("Could not read " + Path.GetFileName(path) + " for now: " + ex.Message);
+                held = true;
+                return null;
             }
             catch (Exception ex)
             {

@@ -327,7 +327,7 @@ frameboise-engine.exe shot --monitor <device name>      raw BGRA to stdout, for 
 frameboise-engine.exe probe                             encoders and monitors as JSON
 ```
 
-Events: `started`, `progress` (once per second), `warning`, `stopped` (path, duration, bytes, dropped frames), `error` (code, message). When stdin closes, because the host exited or crashed, the engine finalizes the file and exits. Do not put it in a kill-on-close job: that would cut the finalization.
+Events: `started`, `progress` (once per second), `warning`, `stopped` (path, duration, bytes, dropped frames), `error` (code, message). When stdin closes, because the host exited or crashed, the engine finalizes the file and exits. Do not put a recording in a kill-on-close job: that would cut the finalization. The short commands are in one (`Native/ProcessJob`), and have time limits. After a request to end, `RecorderSession` lets the engine work for as long as it writes, and ends it after a minute without a single byte. If the engine dies, what is left of the file goes to the result card.
 
 **Capture.** DXGI Desktop Duplication on the adapter that owns the monitor. It delivers only changed frames, so a still screen costs almost nothing. Draw the pointer from its shape metadata. Recreate on `DXGI_ERROR_ACCESS_LOST` (mode change, UAC, full-screen switch) and keep the file going. If duplication is unavailable, as on some hybrid-GPU laptops, fall back to Windows.Graphics.Capture.
 

@@ -338,6 +338,21 @@ namespace Frameboise.Native
         [DllImport("kernel32.dll")]
         public static extern IntPtr GlobalFree(IntPtr memory);
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct IO_COUNTERS
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetProcessIoCounters(IntPtr process, out IO_COUNTERS counters);
+
         /// <summary>A window that never takes focus and never shows in Alt+Tab.</summary>
         public static void MakeToolWindow(IntPtr hwnd, bool noActivate = true)
         {

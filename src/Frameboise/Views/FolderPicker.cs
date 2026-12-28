@@ -12,7 +12,7 @@ namespace Frameboise.Views
             try
             {
                 dialog.GetOptions(out uint options);
-                dialog.SetOptions(options | 0x20 /* PICKFOLDERS */ | 0x40 /* FORCEFILESYSTEM */ | 0x800 /* PATHMUSTEXIST */);
+                dialog.SetOptions(options | 0x8 /* NOCHANGEDIR */ | 0x20 /* PICKFOLDERS */ | 0x40 /* FORCEFILESYSTEM */ | 0x800 /* PATHMUSTEXIST */);
                 dialog.SetTitle(title);
                 if (!string.IsNullOrEmpty(initial) && SHCreateItemFromParsingName(initial, IntPtr.Zero, typeof(IShellItem).GUID, out IShellItem folder) == 0)
                 {
