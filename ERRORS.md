@@ -18,6 +18,13 @@
 - **Cause:** the test read the log over and over with `File.ReadAllText`, which keeps the writer out meanwhile; `LogFile` then drops those lines.
 - **Fix:** the test opens it with `FileShare.ReadWrite` and pauses between reads.
 
+## 2026-12-28: a recording with Intel's encoder ends after a second (`reading an encoded frame`, 0x8000FFFF)
+
+- **Symptom:** on a laptop with Intel and NVIDIA graphics, whose screen is on the Intel one, every MP4 fails about 1.2 s after it starts, with `encoder_failed reading an encoded frame: 0x8000FFFF` (E_UNEXPECTED).
+- **Cause (deduced, there is no Intel card here):** an asynchronous encoder allows one `ProcessOutput` for each `METransformHaveOutput`, and answers E_UNEXPECTED to any other. When the encoder announced a format change (`MF_E_TRANSFORM_STREAM_CHANGE`), the engine accepted it and asked again at once, without an event. That is the only place where it did so.
+- **Fix:** `next_output` in `encode.rs` accepts the new format and waits for the next event. A synchronous encoder, which has no events, is still asked again at once. Tests with a simulated encoder that follows the documented rule.
+- **If it comes back:** the log now says `The encoder changed its output format` and how many frames came out before the failure. Without the first line, the cause is another one.
+
 ## 2026-12-28: a test never sees the app's window open on the invisible desktop
 
 - **Symptom:** `App: opens once...` timed out waiting for the window, although `Frameboise.exe` had opened it.

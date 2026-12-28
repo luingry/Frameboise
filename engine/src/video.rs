@@ -492,6 +492,7 @@ impl Worker {
             let result = result.and_then(|()| if broken { Ok(()) } else { self.feed() });
             if let Err(e) = result {
                 broken = true;
+                ipc::log(&format!("The encoder failed after {} frames, with {} still in it", Control::read(&self.control.frames), self.order.len()));
                 self.waiting.clear();
                 self.control.fail(e);
             }

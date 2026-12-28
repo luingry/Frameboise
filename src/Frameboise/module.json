@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,12 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.8.3",
+      "notes": [
+        "Video: fixes recordings that could stop after about a second on computers whose screen is on an Intel graphics card."
+      ]
+    },
     {
       "version": "0.8.2",
       "notes": [

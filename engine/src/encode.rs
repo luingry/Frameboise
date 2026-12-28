@@ -302,34 +302,7 @@ impl Encoder {
 
     /// Takes the next encoded frame. `None` when there is none ready.
     pub fn output(&self) -> Result<Option<Packet>> {
-        // A second round only happens when the encoder announces a format change.
-        for _ in 0..3 {
-            let own = if self.own_output {
-                let sample = unsafe { MFCreateSample() }.ctx(FAIL, "creating a sample")?;
-                let buffer = unsafe { MFCreateMemoryBuffer(self.output_size) }.ctx(FAIL, "creating a buffer")?;
-                unsafe { sample.AddBuffer(&buffer) }.ctx(FAIL, "creating a sample")?;
-                Some(sample)
-            } else {
-                None
-            };
-            let mut output = [MFT_OUTPUT_DATA_BUFFER { pSample: ManuallyDrop::new(own), ..Default::default() }];
-            let mut status = 0;
-            let result = unsafe { self.transform.ProcessOutput(0, &mut output, &mut status) };
-            // Both members are ours to release, whatever the result.
-            let [buffer] = output;
-            let sample = ManuallyDrop::into_inner(buffer.pSample);
-            drop(ManuallyDrop::into_inner(buffer.pEvents));
-            match result {
-                Ok(()) => return sample.map(|s| packet(&s)).transpose(),
-                Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
-                Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
-                    let next = unsafe { self.transform.GetOutputAvailableType(0, 0) }.ctx(FAIL, "changing the output type")?;
-                    unsafe { self.transform.SetOutputType(0, &next, 0) }.ctx(FAIL, "changing the output type")?;
-                }
-                Err(e) => return Err(EngineError::os(FAIL, "reading an encoded frame", &e)),
-            }
-        }
-        Ok(None)
+        next_output(&self.transform, self.own_output.then_some(self.output_size), self.asynchronous)
     }
 
     pub fn drain(&self) -> Result<()> {
@@ -363,6 +336,45 @@ impl Drop for Encoder {
             let _ = self.activate.ShutdownObject();
         }
     }
+}
+
+/// `own` is the size of the buffer to bring, for an encoder that has none of its own.
+fn next_output(transform: &IMFTransform, own: Option<u32>, asynchronous: bool) -> Result<Option<Packet>> {
+    // A second round only happens when the encoder announces a format change.
+    for _ in 0..3 {
+        let sample = match own {
+            Some(size) => {
+                let sample = unsafe { MFCreateSample() }.ctx(FAIL, "creating a sample")?;
+                let buffer = unsafe { MFCreateMemoryBuffer(size) }.ctx(FAIL, "creating a buffer")?;
+                unsafe { sample.AddBuffer(&buffer) }.ctx(FAIL, "creating a sample")?;
+                Some(sample)
+            }
+            None => None,
+        };
+        let mut output = [MFT_OUTPUT_DATA_BUFFER { pSample: ManuallyDrop::new(sample), ..Default::default() }];
+        let mut status = 0;
+        let result = unsafe { transform.ProcessOutput(0, &mut output, &mut status) };
+        // Both members are ours to release, whatever the result.
+        let [buffer] = output;
+        let sample = ManuallyDrop::into_inner(buffer.pSample);
+        drop(ManuallyDrop::into_inner(buffer.pEvents));
+        match result {
+            Ok(()) => return sample.map(|s| packet(&s)).transpose(),
+            Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
+            Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
+                ipc::log("The encoder changed its output format");
+                let next = unsafe { transform.GetOutputAvailableType(0, 0) }.ctx(FAIL, "changing the output type")?;
+                unsafe { transform.SetOutputType(0, &next, 0) }.ctx(FAIL, "changing the output type")?;
+                // The announcement used up the event. An asynchronous encoder answers
+                // E_UNEXPECTED to whoever asks again before the next one.
+                if asynchronous {
+                    return Ok(None);
+                }
+            }
+            Err(e) => return Err(EngineError::os(FAIL, "reading an encoded frame", &e)),
+        }
+    }
+    Ok(None)
 }
 
 fn packet(sample: &IMFSample) -> Result<Packet> {
@@ -478,5 +490,141 @@ pub fn describe_options() {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::Arc;
+    use windows::core::{Ref, Result as Os};
+    use windows::Win32::Foundation::E_UNEXPECTED;
+
+    /// Announces a format change before its first frame, as Intel's encoder may. When
+    /// `asynchronous`, each event allows one call, as Media Foundation documents.
+    #[implement(IMFTransform)]
+    struct Changing {
+        asynchronous: bool,
+        events: Arc<AtomicU32>,
+        announced: AtomicBool,
+        accepted: AtomicBool,
+    }
+
+    impl IMFTransform_Impl for Changing_Impl {
+        fn GetStreamLimits(&self, _: *mut u32, _: *mut u32, _: *mut u32, _: *mut u32) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetStreamCount(&self, _: *mut u32, _: *mut u32) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetStreamIDs(&self, _: u32, _: *mut u32, _: u32, _: *mut u32) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetInputStreamInfo(&self, _: u32, _: *mut MFT_INPUT_STREAM_INFO) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetOutputStreamInfo(&self, _: u32) -> Os<MFT_OUTPUT_STREAM_INFO> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetAttributes(&self) -> Os<IMFAttributes> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetInputStreamAttributes(&self, _: u32) -> Os<IMFAttributes> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetOutputStreamAttributes(&self, _: u32) -> Os<IMFAttributes> {
+            Err(E_NOTIMPL.into())
+        }
+        fn DeleteInputStream(&self, _: u32) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn AddInputStreams(&self, _: u32, _: *const u32) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetInputAvailableType(&self, _: u32, _: u32) -> Os<IMFMediaType> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetOutputAvailableType(&self, _: u32, _: u32) -> Os<IMFMediaType> {
+            unsafe { MFCreateMediaType() }
+        }
+        fn SetInputType(&self, _: u32, _: Ref<IMFMediaType>, _: u32) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn SetOutputType(&self, _: u32, _: Ref<IMFMediaType>, _: u32) -> Os<()> {
+            self.accepted.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+        fn GetInputCurrentType(&self, _: u32) -> Os<IMFMediaType> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetOutputCurrentType(&self, _: u32) -> Os<IMFMediaType> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetInputStatus(&self, _: u32) -> Os<u32> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetOutputStatus(&self) -> Os<u32> {
+            Err(E_NOTIMPL.into())
+        }
+        fn SetOutputBounds(&self, _: i64, _: i64) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn ProcessEvent(&self, _: u32, _: Ref<IMFMediaEvent>) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn ProcessMessage(&self, _: MFT_MESSAGE_TYPE, _: usize) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn ProcessInput(&self, _: u32, _: Ref<IMFSample>, _: u32) -> Os<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn ProcessOutput(&self, _: u32, _: u32, output: *mut MFT_OUTPUT_DATA_BUFFER, _: *mut u32) -> Os<()> {
+            if self.asynchronous
+                && self.events.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_err()
+            {
+                return Err(E_UNEXPECTED.into());
+            }
+            if !self.announced.swap(true, Ordering::Relaxed) || !self.accepted.load(Ordering::Relaxed) {
+                return Err(MF_E_TRANSFORM_STREAM_CHANGE.into());
+            }
+            unsafe {
+                let sample = (*output).pSample.as_ref().expect("a sample to fill");
+                sample.SetSampleTime(7)?;
+                let buffer = sample.GetBufferByIndex(0)?;
+                let mut data = std::ptr::null_mut();
+                buffer.Lock(&mut data, None, None)?;
+                data.write(42);
+                buffer.Unlock()?;
+                buffer.SetCurrentLength(1)
+            }
+        }
+    }
+
+    fn changing(asynchronous: bool) -> (IMFTransform, Arc<AtomicU32>) {
+        let events = Arc::new(AtomicU32::new(0));
+        let fake = Changing {
+            asynchronous,
+            events: events.clone(),
+            announced: AtomicBool::new(false),
+            accepted: AtomicBool::new(false),
+        };
+        (fake.into(), events)
+    }
+
+    #[test]
+    fn a_format_change_waits_for_the_next_event() {
+        let (encoder, events) = changing(true);
+        events.store(1, Ordering::Relaxed);
+        assert!(next_output(&encoder, Some(16), true).unwrap().is_none());
+        events.store(1, Ordering::Relaxed);
+        let packet = next_output(&encoder, Some(16), true).unwrap().expect("a frame");
+        assert_eq!((packet.data, packet.pts), (vec![42], 7));
+    }
+
+    #[test]
+    fn without_events_the_frame_follows_the_format_change() {
+        let (encoder, _) = changing(false);
+        assert_eq!(next_output(&encoder, Some(16), false).unwrap().expect("a frame").data, [42]);
     }
 }
