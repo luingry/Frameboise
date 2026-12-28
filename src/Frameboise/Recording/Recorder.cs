@@ -59,6 +59,7 @@ namespace Frameboise.Recording
 
         public void Start()
         {
+            Diagnostics.Detail($"Recording asked for: {Kind}, area {Area} on {Monitor.Device} {Monitor.Bounds} at {Monitor.Scale * 100:0}%, over a full-screen game: {IsQuiet}");
             if (!IsQuiet)
             {
                 _corners = new AreaFrame(Area, Monitor);
@@ -68,7 +69,7 @@ namespace Frameboise.Recording
                     return;
                 }
             }
-            _ = BeginAsync();
+            Begin();
         }
 
         public void Stop()
@@ -103,15 +104,30 @@ namespace Frameboise.Recording
                 _countdownWindow = null;
                 if (finished)
                 {
-                    _ = BeginAsync();
+                    Begin();
                 }
                 else
                 {
+                    Diagnostics.Detail("Canceled during the countdown");
                     Finish(null, null);
                 }
             };
             _countdownWindow.ShowAt(new PixelRect(Area.Left + (Area.Width - (int)size.Width) / 2, Area.Top + (Area.Height - (int)size.Height) / 2, (int)size.Width, (int)size.Height));
             _countdown.Begin();
+        }
+
+        private async void Begin()
+        {
+            try
+            {
+                await BeginAsync();
+            }
+            catch (Exception ex)
+            {
+                // Nobody else would see it: a recording that never starts and never ends.
+                Diagnostics.Log?.Error("Could not start the recording", ex);
+                Finish(null, new EngineEvent { Name = "error", Code = "start_failed", Message = ex.Message });
+            }
         }
 
         private async Task BeginAsync()
@@ -135,7 +151,7 @@ namespace Frameboise.Recording
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
             {
-                Core.Diagnostics.Log?.Error("Recording folder " + folder, ex);
+                Diagnostics.Log?.Error("Recording folder " + folder, ex);
                 Finish(null, new EngineEvent { Name = "error", Code = "folder", Message = ex.Message });
                 return;
             }

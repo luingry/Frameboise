@@ -27,6 +27,8 @@ pub struct State {
 pub struct Control {
     state: Mutex<State>,
     wake: Condvar,
+    /// Changes that the screen reported, in the region or not.
+    pub updates: AtomicU64,
     pub frames: AtomicU64,
     pub dropped: AtomicU64,
     pub bytes: AtomicU64,

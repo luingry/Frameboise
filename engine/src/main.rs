@@ -64,7 +64,10 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let ok = match &invocation {
-        Invocation::Record(r) => record::run(r),
+        Invocation::Record(r) => {
+            ipc::start_log();
+            record::run(r)
+        }
         Invocation::Shot { monitor } => shot::run(monitor),
         Invocation::Probe => shot::probe(),
         Invocation::Text => text::run(),

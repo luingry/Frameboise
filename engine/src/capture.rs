@@ -4,7 +4,7 @@
 use crate::args::Rect;
 use crate::clock::{self, SECOND};
 use crate::gpu::{self, Draw, Gpu, Monitor, Painter, Pass};
-use crate::ipc::{EngineError, OsContext, Result};
+use crate::ipc::{self, EngineError, OsContext, Result};
 use crate::pointer::{self, Pointer};
 use std::time::Duration;
 use windows::core::Interface;
@@ -226,6 +226,8 @@ pub struct Duplication {
     cursor: bool,
     session: Option<Session>,
     reconnect: Reconnect,
+    /// The log has the reason why it is not connected.
+    told: bool,
     /// Room for dirty and move rectangles, reused.
     rects: Vec<RECT>,
     moves: Vec<DXGI_OUTDUPL_MOVE_RECT>,
@@ -251,6 +253,7 @@ impl Duplication {
             cursor,
             session: None,
             reconnect: Reconnect::new(&monitor.name),
+            told: false,
             rects: Vec::new(),
             moves: Vec::new(),
         };
@@ -261,7 +264,10 @@ impl Duplication {
                 Err(e) if e.code() == DXGI_ERROR_UNSUPPORTED || attempt == 5 => {
                     return Err(EngineError::os(FAIL, "duplicating the monitor", &e));
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(60)),
+                Err(e) => {
+                    ipc::log(&format!("Duplicating the monitor failed, trying again: {e}"));
+                    std::thread::sleep(Duration::from_millis(60));
+                }
             }
         }
         Ok(d)
@@ -270,7 +276,12 @@ impl Duplication {
     fn connect(&mut self, monitor: &Monitor) -> windows::core::Result<()> {
         let output: IDXGIOutput1 = monitor.output.cast()?;
         let output = unsafe { output.DuplicateOutput(&self.gpu.device) }?;
-        let rotation = unsafe { output.GetDesc() }.Rotation;
+        let desc = unsafe { output.GetDesc() };
+        let (rotation, mode) = (desc.Rotation, desc.ModeDesc);
+        ipc::log(&format!(
+            "Desktop duplication: {}x{} at {}/{} Hz, format {}, rotation {}, in system memory: {}",
+            mode.Width, mode.Height, mode.RefreshRate.Numerator, mode.RefreshRate.Denominator, mode.Format.0, rotation.0, desc.DesktopImageInSystemMemory.as_bool()
+        ));
         let placement = Placement::new(self.region, self.original, (monitor.rect.w, monitor.rect.h), rotation);
         self.session = Some(Session { output, placement, opened: clock::now(), fresh: true, doubtful: false });
         Ok(())
@@ -345,7 +356,12 @@ impl Source for Duplication {
             // UAC and the lock screen refuse with "access denied" for as long as they
             // are up. The file goes on with the last picture until they are gone.
             if let Some(monitor) = self.reconnect.find(&self.gpu)? {
-                let _ = self.connect(&monitor);
+                match self.connect(&monitor) {
+                    Ok(()) => self.told = false,
+                    // Once, not at every attempt.
+                    Err(e) if !std::mem::replace(&mut self.told, true) => ipc::log(&format!("The screen is still not available: {e}")),
+                    Err(_) => {}
+                }
             }
             if self.session.is_none() {
                 return self.lose();
@@ -356,6 +372,7 @@ impl Source for Duplication {
         let (mut info, mut resource) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
         if let Err(e) = unsafe { s.output.AcquireNextFrame(timeout.as_millis() as u32, &mut info, &mut resource) } {
             if e.code() != DXGI_ERROR_WAIT_TIMEOUT {
+                ipc::log(&format!("The screen is not available for now: {e}"));
                 return self.lose();
             }
             // Nothing better came, so what the first frame had is the picture.

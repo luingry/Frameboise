@@ -5,7 +5,7 @@ use crate::args::Rect;
 use crate::capture::{Desktop, Moment, Placement, Source, Update};
 use crate::clock;
 use crate::gpu::{Gpu, Monitor};
-use crate::ipc::{EngineError, OsContext, Result};
+use crate::ipc::{self, EngineError, OsContext, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
@@ -71,6 +71,7 @@ impl Wgc {
         }))
         .ctx(FAIL, doing)?;
         session.StartCapture().ctx(FAIL, doing)?;
+        ipc::log(&format!("Windows.Graphics.Capture: {}x{}", size.Width, size.Height));
         let original = (monitor.rect.w, monitor.rect.h);
         Ok(Wgc { gpu: gpu.clone(), device, pool, session, region, original, size, arrived, closed })
     }
@@ -100,6 +101,7 @@ impl Source for Wgc {
         let doing = "reading a captured frame";
         let content = frame.ContentSize().ctx(FAIL, doing)?;
         if content != self.size {
+            ipc::log(&format!("The screen is now {}x{}", content.Width, content.Height));
             self.size = content;
             self.pool.Recreate(&self.device, FORMAT, 2, content).ctx(FAIL, "following a mode change")?;
             // This frame still has the old size; the next one is right.

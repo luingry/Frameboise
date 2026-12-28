@@ -26,6 +26,7 @@ namespace Frameboise.Tests
             ["Engine: records an MP4 from a test pattern"] = () => Record(CaptureKind.Video, ".mp4"),
             ["Engine: records a GIF from a test pattern"] = () => Record(CaptureKind.Gif, ".gif"),
             ["Engine: pause, resume and discard leave nothing behind"] = Discard,
+            ["Recording: the log tells how one went, also when it cannot start"] = Traces,
         };
 
         private static MonitorInfo Monitor(int number, PixelRect bounds) =>
@@ -215,6 +216,32 @@ namespace Frameboise.Tests
                 Console.WriteLine("        no graphics card here: MP4 not tested");
             }
             return none;
+        }
+
+        /// <summary>What a recording that fails on someone else's PC leaves to be read.</summary>
+        private static void Traces()
+        {
+            SwissTechKnife.Sdk.IModuleLog before = Diagnostics.Log;
+            var log = new LogFile(null, Path.Combine(Root, "traces"));
+            Diagnostics.Log = log;
+            try
+            {
+                var request = new RecordRequest { Kind = CaptureKind.Gif, Monitor = Main, Area = new PixelRect(0, 0, 320, 240), Path = Path.Combine(Root, "traces.gif") };
+                Play(Installed(), request.Arguments(new FrameboiseSettings { SystemSound = false }) + " --source synthetic", session => session.Progress += e => session.Stop());
+                Play(new Engine(Path.Combine(Root, "nowhere")), "record", session => { });
+                // The recording is over before its process is.
+                System.Threading.SpinWait.SpinUntil(() => File.Exists(log.Path) && File.ReadAllText(log.Path).Contains("The engine ended"), 5000);
+            }
+            finally
+            {
+                log.Flush(5000);
+                Diagnostics.Log = before;
+            }
+            string text = File.ReadAllText(log.Path);
+            foreach (string part in new[] { "Starting the engine: record", "Engine: ", "Recording 320x240 with", "Asking the engine to stop", "Recorded ", "Exit code 0 ", "Could not start " })
+            {
+                Check(text.Contains(part), "missing: " + part + "\n" + text);
+            }
         }
 
         private static void Discard()

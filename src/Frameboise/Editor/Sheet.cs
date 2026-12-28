@@ -20,26 +20,27 @@ namespace Frameboise.Editor
         public static PixelRect Around(PixelRect area, IEnumerable<Element> elements, PixelRect whole)
         {
             double left = area.Left, top = area.Top, right = area.Right, bottom = area.Bottom;
+            // What does not count as outside. Less than a pixel is the soft edge of a line that ends at the border, and half
+            // its thickness is a line drawn along the border: nobody placed it outside. At the edge of the screen nobody
+            // could have.
+            double Slack(Element element, bool edge) => Math.Max(edge ? Margin : 1, element.Spill + 1);
             Rect reach = Rect.Inflate(whole.ToRect(), whole.Width, whole.Height);
             foreach (Element element in elements)
             {
                 Rect ink = Rect.Intersect(element.Ink, reach);
                 if (!ink.IsEmpty)
                 {
-                    left = Math.Min(left, ink.Left);
-                    top = Math.Min(top, ink.Top);
-                    right = Math.Max(right, ink.Right);
-                    bottom = Math.Max(bottom, ink.Bottom);
+                    left = ink.Left > area.Left - Slack(element, area.Left <= whole.Left) ? left : Math.Min(left, ink.Left);
+                    top = ink.Top > area.Top - Slack(element, area.Top <= whole.Top) ? top : Math.Min(top, ink.Top);
+                    right = ink.Right < area.Right + Slack(element, area.Right >= whole.Right) ? right : Math.Max(right, ink.Right);
+                    bottom = ink.Bottom < area.Bottom + Slack(element, area.Bottom >= whole.Bottom) ? bottom : Math.Max(bottom, ink.Bottom);
                 }
             }
-            // Less than a pixel outside is the soft edge of a line that ends at the border. At the edge of the screen it can
-            // be half a thick line, which nobody saw leave the picture.
-            double Slack(bool edge) => edge ? Margin : 1;
             return PixelRect.FromEdges(
-                left > area.Left - Slack(area.Left <= whole.Left) ? area.Left : (int)Math.Floor(left) - Margin,
-                top > area.Top - Slack(area.Top <= whole.Top) ? area.Top : (int)Math.Floor(top) - Margin,
-                right < area.Right + Slack(area.Right >= whole.Right) ? area.Right : (int)Math.Ceiling(right) + Margin,
-                bottom < area.Bottom + Slack(area.Bottom >= whole.Bottom) ? area.Bottom : (int)Math.Ceiling(bottom) + Margin);
+                left >= area.Left ? area.Left : (int)Math.Floor(left) - Margin,
+                top >= area.Top ? area.Top : (int)Math.Floor(top) - Margin,
+                right <= area.Right ? area.Right : (int)Math.Ceiling(right) + Margin,
+                bottom <= area.Bottom ? area.Bottom : (int)Math.Ceiling(bottom) + Margin);
         }
 
         /// <summary>Where a picture of this size goes to fill the sheet without distortion, centered.</summary>

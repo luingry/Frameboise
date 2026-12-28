@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Frameboise.App;
+using Frameboise.Core;
 using Frameboise.Native;
 using static Frameboise.Tests.Program;
 
@@ -141,7 +142,7 @@ namespace Frameboise.Tests
         private static void ChangeLanguage()
         {
             string home = Path.Combine(Root, "app-language");
-            var host = new StandaloneHost(home, "Frameboise.Host.Tests", new FileLog(home));
+            var host = new StandaloneHost(home, "Frameboise.Host.Tests", new LogFile(null, home));
             try
             {
                 Directory.CreateDirectory(home);

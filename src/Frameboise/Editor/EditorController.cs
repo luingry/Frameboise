@@ -17,6 +17,12 @@ namespace Frameboise.Editor
         /// <summary>Distance at which the canvas hits an element, in device-independent pixels.</summary>
         internal const double HitTolerance = 5;
 
+        /// <summary>
+        /// How far past the border of the area a new annotation still means the border, in device-independent pixels.
+        /// Farther than that, it was placed outside.
+        /// </summary>
+        internal const double BorderReach = 8;
+
         private readonly ToolStyle[] _styles;
         private readonly EditorHistory _history;
         private Gesture _gesture;
@@ -215,7 +221,7 @@ namespace Frameboise.Editor
                     Preview(_original.DragBody(_press, Direction(p - _press, shift), HitTolerance * _unit));
                     break;
                 case Gesture.Handle:
-                    Preview(_original.DragHandle(_handle, p, shift, alt));
+                    Preview(_original.DragHandle(_handle, KeepIn(p, _original.Spill), shift, alt));
                     break;
                 case Gesture.CropDrawing:
                     CropDraft = Clip(BoxGeometry.FromDrag(_press, p, shift, alt));
@@ -383,7 +389,7 @@ namespace Frameboise.Editor
                 return; // nothing to draw: the release decides, as in a click
             }
             _selected = null;
-            _stroke = new List<Point> { _press };
+            _stroke = new List<Point> { KeepIn(_press, _styles[(int)Tool].Size / 2) };
             _gesture = Gesture.Drawing;
         }
 
@@ -391,6 +397,17 @@ namespace Frameboise.Editor
         {
             ToolStyle style = _styles[(int)Tool];
             int id = Draft?.Id ?? 0;
+            Point from = _press;
+            if (Tool == ToolKind.Step)
+            {
+                from = KeepIn(from, style.Size / 2);
+            }
+            else if (Tool != ToolKind.Blur)
+            {
+                double half = Tool == ToolKind.Pencil || Tool == ToolKind.Arrow || style.Color != null ? style.Size / 2 : 0;
+                from = KeepIn(from, half);
+                p = KeepIn(p, half);
+            }
             switch (Tool)
             {
                 case ToolKind.Pencil:
@@ -400,15 +417,45 @@ namespace Frameboise.Editor
                     }
                     return StrokeElement.Smooth(_stroke, _unit, style, id);
                 case ToolKind.Arrow:
-                    Point end = shift ? ArrowElement.Snap(_press, p) : p;
-                    return new ArrowElement(_press, end, ArrowElement.BowFor(style.Arrow, _press, end), style, id);
+                    Point end = shift ? ArrowElement.Snap(from, p) : p;
+                    var arrow = new ArrowElement(from, end, ArrowElement.BowFor(style.Arrow, from, end), style, id);
+                    if (arrow.Bow != 0 && Enlarges(arrow) && Area.Contains(from) && Area.Contains(end))
+                    {
+                        // Both ends are inside and only the bow leaves: it bows to the other side.
+                        var other = new ArrowElement(from, end, -arrow.Bow, style, id);
+                        return Enlarges(other) ? arrow : other;
+                    }
+                    return arrow;
                 case ToolKind.Step:
-                    return new StepElement(_press, State.NextStep, shift ? ArrowElement.Snap(_press, p) : p, style, id);
+                    return new StepElement(from, State.NextStep, shift ? ArrowElement.Snap(from, p) : p, style, id);
                 case ToolKind.Blur:
                     return new BlurElement(BoxGeometry.FromDrag(_press, p, shift, alt), style, id);
                 default:
-                    return new ShapeElement(Tool, BoxGeometry.FromDrag(_press, p, shift, alt), style, id);
+                    return new ShapeElement(Tool, BoxGeometry.FromDrag(from, p, shift, alt), style, id);
             }
+        }
+
+        private Rect Area => State.Crop.ToRect();
+
+        private bool Enlarges(Element element) => !Sheet.Around(State.Crop, new[] { element }, State.Whole).Equals(State.Crop);
+
+        /// <summary>
+        /// A point of an annotation, moved just enough for what is painted around it to stay in the area. One placed clearly
+        /// outside stays where it is: that is how the image is enlarged on purpose.
+        /// </summary>
+        /// <param name="room">How far the annotation reaches around the point.</param>
+        private Point KeepIn(Point p, double room)
+        {
+            Rect area = Area;
+            double reach = BorderReach * _unit;
+            if (!Rect.Inflate(area, reach, reach).Contains(p))
+            {
+                return p;
+            }
+            double across = Math.Min(room, area.Width / 2), down = Math.Min(room, area.Height / 2);
+            return new Point(
+                Math.Max(area.Left + across, Math.Min(area.Right - across, p.X)),
+                Math.Max(area.Top + down, Math.Min(area.Bottom - down, p.Y)));
         }
 
         private void FinishDrawing()
@@ -440,7 +487,7 @@ namespace Frameboise.Editor
             }
             if (Tool == ToolKind.Step)
             {
-                var step = new StepElement(_press, State.NextStep, null, _styles[(int)Tool]);
+                var step = new StepElement(KeepIn(_press, _styles[(int)Tool].Size / 2), State.NextStep, null, _styles[(int)Tool]);
                 _selected = step.Id;
                 Commit(State.Add(step));
                 return;
@@ -453,7 +500,8 @@ namespace Frameboise.Editor
                 var text = new TextElement(_press, string.Empty, style);
                 Raise();
                 // The click marks the middle of the first line.
-                TextRequested?.Invoke((TextElement)text.Move(new Vector(0, -text.Box.Height / 2)));
+                var middle = new Point(KeepIn(_press, 0).X, KeepIn(_press, text.Box.Height / 2).Y);
+                TextRequested?.Invoke((TextElement)text.Move(middle - _press + new Vector(0, -text.Box.Height / 2)));
             }
             else if (wasSelected)
             {
@@ -835,9 +883,23 @@ namespace Frameboise.Editor
 
         private void Commit(EditorState next, string series = null)
         {
+            PixelRect before = State.Sheet;
             _preview = null;
             _history.Commit(next, series);
+            LogSheet(before);
             Raise();
+        }
+
+        /// <summary>Which annotation enlarged the image and by how much, for a report of one that should not have.</summary>
+        private void LogSheet(PixelRect before)
+        {
+            PixelRect sheet = State.Sheet;
+            if (sheet.Equals(before) || sheet.Equals(State.Crop))
+            {
+                return;
+            }
+            string outside = string.Join("; ", State.Elements.Where(Enlarges).Select(e => FormattableString.Invariant($"{e.Kind} size {e.Style.Size:0.#} at {e.Ink:0.#}")));
+            Diagnostics.Detail(FormattableString.Invariant($"Editor: the image grew from {State.Crop} to {sheet}, in a picture of {State.Whole.Width}x{State.Whole.Height}, {_unit:0.##} px per DIP: {outside}"));
         }
 
         private void Raise() => Changed?.Invoke();

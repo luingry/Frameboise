@@ -30,6 +30,8 @@ namespace Frameboise.Editor.Elements
 
         public override Rect PaintedBounds => Rect.Inflate(Box, Style.Size / 2 + 1, Style.Size / 2 + 1);
 
+        public override double Spill => Style.Size / 2;
+
         public override IReadOnlyList<Handle> Handles => BoxHandles(Box);
 
         /// <param name="raw">Every position of the pointer.</param>

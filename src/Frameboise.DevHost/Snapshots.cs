@@ -508,6 +508,7 @@ namespace Frameboise.DevHost
                 Pump(200);
                 Save(home, "page-2-empty");
             }
+            Diagnostics.Log = new LogFile(null, Path.Combine(Path.GetTempPath(), "frameboise-snapshots", "logs")); // its row shows only where there is one
             var settings = new SettingsView(controller);
             var card = new Border { Background = (Brush)Application.Current.FindResource("Brush.Surface2"), Padding = new Thickness(24), Width = 548, Child = settings };
             card.Measure(new Size(548, double.PositiveInfinity));

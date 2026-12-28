@@ -137,6 +137,7 @@ impl Stream {
             client.SetEventHandle(signal.0).ctx(FAIL, &doing)?;
             let capture = client.GetService().ctx(FAIL, &doing)?;
             client.Start().ctx(FAIL, &doing)?;
+            ipc::log(&format!("Listening to {}: {} Hz, {} channels, {:?}", kind.name(), format.rate, format.channels, format.sample));
             Ok(Stream { client, capture, format, signal })
         }
     }

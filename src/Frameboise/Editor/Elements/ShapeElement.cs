@@ -36,6 +36,8 @@ namespace Frameboise.Editor.Elements
 
         public override Rect PaintedBounds => _pen == null ? Box : Rect.Inflate(Box, Style.Size / 2 + 1, Style.Size / 2 + 1);
 
+        public override double Spill => _pen == null ? 0 : Style.Size / 2;
+
         public override IReadOnlyList<Handle> Handles => BoxHandles(Box);
 
         public override void Draw(DrawingContext dc)

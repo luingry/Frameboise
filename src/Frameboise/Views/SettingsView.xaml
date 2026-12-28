@@ -126,5 +126,20 @@
                 <TextBlock Text="{fb:Loc Settings.GifDither.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
             </StackPanel>
         </CheckBox>
+
+        <StackPanel x:Name="Help">
+            <TextBlock Text="{fb:Loc Settings.Help}" Style="{StaticResource Text.Overline}" Margin="0,28,0,0" />
+            <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="{fb:Loc Settings.Log}" Style="{StaticResource Text.BodyStrong}" />
+                    <TextBlock Text="{fb:Loc Settings.Log.Text}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                </StackPanel>
+                <Button x:Name="ShowLog" Grid.Column="1" Style="{StaticResource Button.Secondary}" ui:Ui.Icon="&#xE838;" Content="{fb:Loc Settings.Log.Show}" VerticalAlignment="Center" />
+            </Grid>
+        </StackPanel>
     </StackPanel>
 </UserControl>

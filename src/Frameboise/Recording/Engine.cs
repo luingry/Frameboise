@@ -34,7 +34,9 @@ namespace Frameboise.Recording
                 using (Process process = Start("probe"))
                 {
                     process.StandardInput.Close();
-                    return EngineEvent.Parse(process.StandardOutput.ReadLine());
+                    string answer = process.StandardOutput.ReadLine();
+                    Diagnostics.Detail("Engine probe: " + answer);
+                    return EngineEvent.Parse(answer);
                 }
             }
             catch (Exception ex) when (ex is Win32Exception || ex is IOException || ex is InvalidOperationException)

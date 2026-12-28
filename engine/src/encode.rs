@@ -5,7 +5,7 @@
 
 use crate::args::Codec;
 use crate::gpu::Gpu;
-use crate::ipc::{EngineError, OsContext, Result};
+use crate::ipc::{self, EngineError, OsContext, Result};
 use std::mem::ManuallyDrop;
 use windows::core::{implement, IUnknownImpl, Interface, GUID, PWSTR};
 use windows::Win32::Foundation::{E_NOTIMPL, LUID};
@@ -56,6 +56,9 @@ pub fn candidates(codec: Codec, hardware: bool, adapter: Option<LUID>) -> Vec<Ca
     let found = unsafe {
         MFTEnum2(MFT_CATEGORY_VIDEO_ENCODER, flags, None, Some(&output), attributes.as_ref(), &mut list, &mut count)
     };
+    if let Err(e) = &found {
+        ipc::log(&format!("Listing the encoders for {codec:?}, hardware: {hardware}: {e}"));
+    }
     if found.is_err() || list.is_null() {
         return Vec::new();
     }
@@ -253,13 +256,11 @@ impl Encoder {
     /// Asks for everything that makes files smaller at the same quality. Set before the
     /// media types, because some encoders fix these options then.
     fn tune(&self, c: &Config) {
-        let trace = std::env::var_os("FRAMEBOISE_TRACE").is_some();
-        let set = |name: &str, option: &GUID, value: VARIANT| {
-            let accepted = self.set(option, value);
-            if trace {
-                eprintln!("{} {name}: {}", self.name, if accepted { "accepted" } else { "refused" });
+        let mut refused = Vec::new();
+        let mut set = |name: &'static str, option: &GUID, value: VARIANT| {
+            if !self.set(option, value) {
+                refused.push(name);
             }
-            accepted
         };
         let quality = eAVEncCommonRateControlMode_Quality.0 as u32;
         set("RateControlMode=Quality", &CODECAPI_AVEncCommonRateControlMode, quality.into());
@@ -280,6 +281,9 @@ impl Encoder {
         }
         if !self.hardware {
             set("NumWorkerThreads", &CODECAPI_AVEncNumWorkerThreads, 2u32.into());
+        }
+        if !refused.is_empty() {
+            ipc::log(&format!("{} goes without: {}", self.name, refused.join(", ")));
         }
     }
 

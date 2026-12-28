@@ -1,7 +1,7 @@
 //! Monitors, the D3D11 device and the small drawing passes.
 
 use crate::args::Rect;
-use crate::ipc::{EngineError, OsContext, Result};
+use crate::ipc::{self, EngineError, OsContext, Result};
 use windows::core::{Interface, BOOL};
 use windows::Win32::Foundation::{HMODULE, LPARAM, LUID, RECT};
 use windows::Win32::Graphics::Direct3D::*;
@@ -62,6 +62,27 @@ pub fn monitors() -> Result<Vec<Monitor>> {
     Ok(found)
 }
 
+/// Writes the graphics cards and monitors to the log.
+pub fn log_hardware() {
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return };
+    for i in 0.. {
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(i) }) else { break };
+        let Ok(d) = (unsafe { adapter.GetDesc1() }) else { continue };
+        // The version of the driver, as Device Manager shows it.
+        let driver = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }
+            .map_or_else(|e| e.message(), |v| format!("{}.{}.{}.{}", v >> 48 & 0xFFFF, v >> 32 & 0xFFFF, v >> 16 & 0xFFFF, v & 0xFFFF));
+        ipc::log(&format!(
+            "Graphics card {i}: {} ({:04X}:{:04X}, {} MB, driver {driver}, id {:X}:{:X})",
+            from_wide(&d.Description), d.VendorId, d.DeviceId, d.DedicatedVideoMemory >> 20, d.AdapterLuid.HighPart, d.AdapterLuid.LowPart
+        ));
+    }
+    for m in monitors().unwrap_or_default() {
+        let card = unsafe { m.adapter.GetDesc1() }.map(|d| from_wide(&d.Description)).unwrap_or_default();
+        let rotation = unsafe { m.output.GetDesc() }.map_or(0, |d| (d.Rotation.0 - 1).max(0) * 90);
+        ipc::log(&format!("Monitor {}: {}x{} at {},{}, rotated {rotation}, HDR: {}, on {card}", m.name, m.rect.w, m.rect.h, m.rect.x, m.rect.y, m.hdr));
+    }
+}
+
 pub fn find_monitor(name: &str) -> Result<Monitor> {
     let mut all = monitors()?;
     match all.iter().position(|m| m.name.eq_ignore_ascii_case(name)) {
@@ -109,7 +130,7 @@ impl Gpu {
             adapter.map(|a| a.cast()).transpose().ctx(FAIL, "reading the graphics adapter")?;
         let kind = if adapter.is_some() { D3D_DRIVER_TYPE_UNKNOWN } else { D3D_DRIVER_TYPE_HARDWARE };
         let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0];
-        let (mut device, mut context) = (None, None);
+        let (mut device, mut context, mut level) = (None, None, D3D_FEATURE_LEVEL::default());
         // Virtual adapters may lack video support; the rest still works with the
         // software encoder, so try again without it.
         let mut last = Ok(());
@@ -123,12 +144,17 @@ impl Gpu {
                     Some(&levels),
                     D3D11_SDK_VERSION,
                     Some(&mut device),
-                    None,
+                    Some(&mut level),
                     Some(&mut context),
                 )
             };
-            if last.is_ok() {
-                break;
+            match &last {
+                Ok(()) => {
+                    let video = flags.contains(D3D11_CREATE_DEVICE_VIDEO_SUPPORT);
+                    ipc::log(&format!("Direct3D device: feature level {:X}, video support: {video}", level.0));
+                    break;
+                }
+                Err(e) => ipc::log(&format!("Direct3D device refused with flags {:X}: {e}", flags.0)),
             }
         }
         last.ctx(FAIL, "creating the Direct3D device")?;

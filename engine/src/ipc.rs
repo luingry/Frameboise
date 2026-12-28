@@ -1,6 +1,7 @@
 //! The line protocol with the host: JSON events on stdout, commands on stdin.
 
 use std::io::{self, BufRead, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A failure the host can act on: a stable code plus a message for the log.
 #[derive(Debug, Clone)]
@@ -131,6 +132,21 @@ pub fn emit_error(e: &EngineError) {
 
 pub fn warn(code: &str, message: &str) {
     emit(Json::event("warning").str("code", code).str("message", message));
+}
+
+static LOGGING: AtomicBool = AtomicBool::new(false);
+
+/// Only while recording: the output of the other commands is one answer, or pixels.
+pub fn start_log() {
+    LOGGING.store(true, Ordering::Relaxed);
+}
+
+/// A line for the host's log file: what was found and chosen, so that a failure on a
+/// computer out of reach can be understood. Never for something that happens every frame.
+pub fn log(message: &str) {
+    if LOGGING.load(Ordering::Relaxed) {
+        emit(Json::event("log").str("message", message));
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

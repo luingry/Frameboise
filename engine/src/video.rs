@@ -109,9 +109,7 @@ impl VideoSink {
         let (engine, pool, fps, governor) = match open_native(gpu, options) {
             Ok((engine, pool, governor)) => (engine, pool, options.fps, governor),
             Err(reason) => {
-                if std::env::var_os("FRAMEBOISE_TRACE").is_some() {
-                    eprintln!("without NVIDIA's interface: {}", reason.message);
-                }
+                ipc::log(&format!("Without NVIDIA's own interface: {}", reason.message));
                 let (encoder, fps, governor) = open_encoder(gpu, &manager, options, &sender)?;
                 let pool = Pool::Samples(allocator(&manager, options.width, options.height)?);
                 (Engine::Media(Shared(encoder)), pool, fps, governor)
@@ -123,6 +121,7 @@ impl VideoSink {
             Engine::Media(e) => (e.0.name.clone(), e.0.hardware, e.0.codec),
             Engine::Native(n) => (n.name.into(), true, n.codec),
         };
+        ipc::log(&format!("Encoding {}x{} with {name}, {codec:?}, up to {fps} fps, sound: {}", options.width, options.height, audio.is_some()));
         let mut worker = Worker {
             engine,
             codec,
@@ -226,6 +225,9 @@ fn open_encoder(gpu: &Gpu, manager: &IMFDXGIDeviceManager, o: &Options, sender: 
     }
     choices.extend(encode::candidates(Codec::H264, false, None));
 
+    let names: Vec<_> = choices.iter().map(|c| format!("{} ({:?}, hardware: {})", c.name, c.codec, c.hardware)).collect();
+    ipc::log(&format!("Encoders to try: {}", if names.is_empty() { "none".into() } else { names.join("; ") }));
+
     let mut reason = String::from("no encoder found");
     for c in &choices {
         let fps = if c.hardware { o.fps } else { o.fps.min(30) };
@@ -251,7 +253,10 @@ fn open_encoder(gpu: &Gpu, manager: &IMFDXGIDeviceManager, o: &Options, sender: 
                 }
                 return Ok((encoder, fps, Governor::new(config.level, level(Quality::Balanced), peak)));
             }
-            Err(e) => reason = format!("{}: {}", c.name, e.message),
+            Err(e) => {
+                reason = format!("{}: {}", c.name, e.message);
+                ipc::log(&format!("Encoder refused. {reason}"));
+            }
         }
     }
     Err(EngineError::new(FAIL, reason))

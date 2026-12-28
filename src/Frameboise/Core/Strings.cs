@@ -112,6 +112,10 @@ namespace Frameboise.Core
             ["Settings.GifOriginal.Text"] = "Off, a GIF is at most 960 px wide. A larger one weighs much more when the whole image moves.",
             ["Settings.GifDither"] = "Smooth gradients (dithering)",
             ["Settings.GifDither.Text"] = "Better for photos and video, larger files. Off is sharper for interfaces.",
+            ["Settings.Help"] = "TROUBLESHOOTING",
+            ["Settings.Log"] = "Activity log",
+            ["Settings.Log.Text"] = "What was recorded, how and what failed, only on this PC. Never images, sound or text from the screen.",
+            ["Settings.Log.Show"] = "Show file",
             // Area picker
             ["Pick.Click"] = "Click",
             ["Pick.Click.Shot"] = "capture",
@@ -356,6 +360,10 @@ namespace Frameboise.Core
             ["Settings.GifOriginal.Text"] = "Desligado, o GIF tem no máximo 960 px de largura. Maior que isso, pesa muito mais quando a imagem inteira se move.",
             ["Settings.GifDither"] = "Suavizar degradês (dithering)",
             ["Settings.GifDither.Text"] = "Melhor para fotos e vídeo, arquivos maiores. Desligado fica mais nítido em interfaces.",
+            ["Settings.Help"] = "SOLUÇÃO DE PROBLEMAS",
+            ["Settings.Log"] = "Registro de atividade",
+            ["Settings.Log.Text"] = "O que foi gravado, como e o que falhou, só neste PC. Nunca imagens, som ou textos da tela.",
+            ["Settings.Log.Show"] = "Mostrar arquivo",
             // Area picker
             ["Pick.Click"] = "Clique",
             ["Pick.Click.Shot"] = "capturar",

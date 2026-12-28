@@ -69,6 +69,8 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R39. (2026-12-27) A step dragged by its circle keeps its tip where it points; dragged by the tip, it moves whole and keeps its shape.
 - R40. (2026-12-27) The shortcut of each editor tool can be changed in the settings. Choosing one that the application already uses says which function would lose it, and asks.
 - R41. (2026-12-28) It also works without SwissTechKnife, and each GitHub release has an `.exe` for that.
+- R42. (2026-12-28) A silent log that tells what went wrong on another PC, above all with video.
+- R43. (2026-12-28) The image only grows when an annotation was placed outside, not when one touches the border.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -152,7 +154,7 @@ Frameboise/
   src/Frameboise/
     FrameboiseModule.cs       IBackgroundModule, IModuleSettings, IModuleTrayMenu
     CaptureController.cs      the state machine: Idle, Selecting, Editing, Recording
-    Core/                     Settings, Strings, Shortcut, Diagnostics
+    Core/                     Settings, Strings, Shortcut, Diagnostics, LogFile, Machine
     Capture/                  ScreenGrabber, MonitorInfo, FullscreenState
     Detection/                WindowProvider, UiaProvider, VisualProvider, DetectionService
     Overlay/                  OverlayWindow, SelectionVisual
@@ -184,6 +186,8 @@ Tamarillo (`../Tamarillo`) is the closest sibling: copy its project files, `buil
 | Stop to playable file | 300 ms, whatever the length |
 
 Log these timings behind an environment variable (`FRAMEBOISE_TRACE=1`) so regressions are measured, not felt.
+
+**Log (R42).** `Core/LogFile`: `data/frameboise/logs/frameboise.log` in SwissTechKnife, `frameboise.log` in the app's folder for `Frameboise.exe`; at most two files of 512 KB. It says nothing on screen, and *Settings, Troubleshooting* shows the file. The important lines also go to the host's log; `Diagnostics.Detail` writes only here. For each recording: Windows, graphics cards with driver, monitors, the engine's arguments, the encoder chosen and those refused, how the screen is captured and when that is lost, audio formats, what is missing when nothing advances for 8 s, and the exit code. The engine sends these as `{"event":"log","message":...}`, only while it records. Never pixels, sound or recognized text, and no timer.
 
 ## 4. Specification
 
@@ -278,6 +282,8 @@ The keys are defaults (R40). A tool may take the key of a fixed command, such as
 The classic style is a straight shaft with a plain triangular head. Dashed and dotted use the classic shape, with the head always solid.
 
 **Step.** A click places a circle with the next number. Dragging out of the circle while placing it, or later from its handle, pulls a tapered tip to any point, along the circle's own tangents, so it begins as wide as the circle; dragging back inside removes it. A drag of the circle leaves the tip where it points; a drag of the tip moves everything (R39, `Element.DragBody`). Digit color is black or white by contrast. Deleting a step renumbers the ones after it.
+
+**The border (R43).** Nobody aims to the pixel. While drawing, a point up to 8 DIPs past the border counts as the border, and what is painted around it stays inside (`EditorController.KeepIn`); an arrow whose bow alone would leave bows to the other side. Afterwards, half the thickness of a line may pass the border without enlarging the image (`Element.Spill`, `Sheet.Around`). Farther out, it was placed outside (R23). Each enlargement is logged with the annotation that caused it.
 
 **Blur.** Applied on release, to whatever is below it in the stack, off the UI thread: downscale, three box-blur passes, edge clamping. Latest request wins while moving or using the wheel. The minimum intensity scales with the area so that blurred text cannot be read back at low settings.
 

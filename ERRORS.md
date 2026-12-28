@@ -182,3 +182,15 @@
 - **Symptom:** most of `Windows: editor, picker, clipboard and module` fails, and passes when run again. A key sent as `B` arrives as `Ctrl + B`.
 - **Cause (likely):** Ctrl was held on the real keyboard meanwhile. The tests raise their own key events, but `Keyboard.Modifiers` is the state of the PC, also on the invisible desktop. The tests that follow fail because the first one leaves its window open.
 - **Fix:** run the group again without using the keyboard: `Frameboise.Tests.exe "Windows: editor"`.
+
+## 2026-12-28: an annotation inside the screenshot enlarges it with a blurred border
+
+- **Symptom:** after drawing, the image gains some 26 blurred pixels on one or more sides, as if something had been placed outside.
+- **Cause:** any ink more than 1 px past the area enlarged the image. A 4 px rectangle drawn along the border passes it by 2 px, the bow of a long arrow near the top by up to 50, a step in a corner by its radius. A capture of a whole screen hid it, because there 24 px were tolerated. Reported from another PC and reproduced here with the same kind of drawing; not confirmed on that PC.
+- **Fix:** see *The border (R43)* in `docs/PLAN.md`. Test: `Editor: an annotation along the border of the area does not enlarge the image`.
+- **If it comes back:** the log has a line `Editor: the image grew from ...` with the annotation, its size and its bounds.
+
+## 2026-12-28: a recording fails and the log says nothing
+
+- **Cause:** `engine_missing` and `engine_lost` were shown on screen but never logged, and an exception in the discarded task of `Recorder.BeginAsync` was lost.
+- **Fix:** all of them are logged, with the engine's exit code in hexadecimal. The engine now says what it does (R42). `_ = SomethingAsync()` hides failures: catch and log inside.

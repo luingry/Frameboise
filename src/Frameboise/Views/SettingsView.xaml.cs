@@ -50,6 +50,9 @@ namespace Frameboise.Views
             Pick(Gif25, s => s.GifRate = 25);
             FolderChoose.Click += (s, e) => ChooseFolder();
             FolderReset.Click += (s, e) => SetFolder(null);
+            string log = Diagnostics.LogPath;
+            Help.Visibility = log == null ? Visibility.Collapsed : Visibility.Visible;
+            ShowLog.Click += (s, e) => Launcher.ShowInFolder(log);
 
             Load(controller.Settings.Current);
             controller.Settings.Changed += Load;

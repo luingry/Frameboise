@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,13 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.8.1",
+      "notes": [
+        "Editor: an annotation along the border of the screenshot, or a marker in its corner, no longer enlarges the image with a blurred border. Only what is placed clearly outside does.",
+        "An activity log, in the settings under Troubleshooting, says how each recording went and why one failed. It stays on the PC, with no images, sound or text from the screen."
+      ]
+    },
     {
       "version": "0.8.0",
       "notes": [

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Threading;
+using Frameboise.Core;
 
 namespace Frameboise.Recording
 {
@@ -20,6 +21,7 @@ namespace Frameboise.Recording
         private bool _stopping;
         private bool _discarding;
         private EngineEvent _error;
+        private EngineEvent _progress;
 
         public RecorderSession(Engine engine, Dispatcher dispatcher)
         {
@@ -45,13 +47,17 @@ namespace Frameboise.Recording
         /// <summary>Starts the process off the UI thread: an antivirus may take its time to look at it.</summary>
         public void Start(string arguments) => Task.Run(() =>
         {
+            Machine.LogOnce();
+            Diagnostics.Detail("Starting the engine: " + arguments);
             Process process;
             try
             {
                 process = _engine.Start(arguments);
+                Diagnostics.Detail("Engine process " + process.Id);
             }
             catch (Exception ex)
             {
+                Diagnostics.Log?.Error("Could not start " + _engine.Executable, ex);
                 Post(() => End(null, new EngineEvent { Name = "error", Code = "engine_missing", Message = ex.Message }));
                 return;
             }
@@ -68,7 +74,11 @@ namespace Frameboise.Recording
             while ((line = process.StandardOutput.ReadLine()) != null)
             {
                 EngineEvent message = EngineEvent.Parse(line);
-                if (message != null)
+                if (message == null || message.Name == "log")
+                {
+                    Diagnostics.Detail("Engine: " + (message?.Message ?? line));
+                }
+                else
                 {
                     Post(() => Handle(message));
                 }
@@ -77,7 +87,18 @@ namespace Frameboise.Recording
             int code = process.ExitCode;
             string details = errors.Result;
             process.Dispose();
-            Post(() => End(null, _error ?? (_discarding ? null : new EngineEvent { Name = "error", Code = "engine_lost", Message = "Exit code " + code + ". " + details })));
+            // In hexadecimal, Windows' own codes can be looked up: 0xC0000005 is a crash, 0xC0000135 a missing DLL.
+            string exit = $"Exit code {code} (0x{code:X8}). {details}".TrimEnd();
+            Diagnostics.Detail("The engine ended. " + exit);
+            Post(() =>
+            {
+                bool lost = !_ended && _error == null && !_discarding;
+                if (lost)
+                {
+                    Diagnostics.Log?.Error($"The engine ended without finishing the recording; last report: {_progress?.Milliseconds ?? 0} ms, {_progress?.Frames ?? 0} frames. {exit}");
+                }
+                End(null, lost ? new EngineEvent { Name = "error", Code = "engine_lost", Message = exit } : _error);
+            });
         });
 
         public void Stop() => Finish(discard: false);
@@ -127,6 +148,7 @@ namespace Frameboise.Recording
 
         private void Write(string command)
         {
+            Diagnostics.Detail("Asking the engine to " + command);
             try
             {
                 _process?.StandardInput.WriteLine(command);
@@ -134,7 +156,7 @@ namespace Frameboise.Recording
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException)
             {
-                Core.Diagnostics.Log?.Warn("Engine command " + command + ": " + ex.Message); // its exit is reported by the reader
+                Diagnostics.Log?.Warn("Engine command " + command + ": " + ex.Message); // its exit is reported by the reader
             }
         }
 
@@ -143,10 +165,11 @@ namespace Frameboise.Recording
             switch (message.Name)
             {
                 case "started":
-                    Core.Diagnostics.Log?.Info($"Recording {message.Width}x{message.Height} with {message.Encoder} (hardware: {message.Hardware})");
+                    Diagnostics.Log?.Info($"Recording {message.Width}x{message.Height} with {message.Encoder} (hardware: {message.Hardware})");
                     Started?.Invoke(message);
                     break;
                 case "progress":
+                    _progress = message;
                     Progress?.Invoke(message);
                     break;
                 case "paused":
@@ -155,15 +178,15 @@ namespace Frameboise.Recording
                     PausedChanged?.Invoke(IsPaused);
                     break;
                 case "warning":
-                    Core.Diagnostics.Log?.Warn("Engine: " + message.Code + " " + message.Message);
+                    Diagnostics.Log?.Warn("Engine: " + message.Code + " " + message.Message);
                     Warned?.Invoke(message);
                     break;
                 case "error":
-                    Core.Diagnostics.Log?.Error("Engine: " + message.Code + " " + message.Message);
+                    Diagnostics.Log?.Error("Engine: " + message.Code + " " + message.Message);
                     _error = message; // the file may still be finished: the "stopped" that follows says so
                     break;
                 case "stopped":
-                    Core.Diagnostics.Log?.Info($"Recorded {message.Milliseconds} ms, {message.Bytes} bytes, {message.Dropped} frames dropped");
+                    Diagnostics.Log?.Info($"Recorded {message.Milliseconds} ms, {message.Bytes} bytes, {message.Frames} frames, {message.Dropped} dropped");
                     End(message, _error);
                     break;
                 case "discarded":

@@ -33,6 +33,7 @@ namespace Frameboise.Tests
             ["Editor: copying or saving marks it clean"] = Clean,
             ["Editor: the captured area moves and resizes in place"] = Frame,
             ["Editor: an annotation outside the area enlarges the image over a blurred background"] = Outside,
+            ["Editor: an annotation along the border of the area does not enlarge the image"] = Border,
             ["Editor: the controls float above, below or over the area, always on its monitor"] = Controls,
             ["Editor: Shift and Alt constrain shapes"] = Constraints,
             ["Elements: arrows have no gap at any bend"] = Arrows,
@@ -434,6 +435,81 @@ namespace Frameboise.Tests
             Equal(count, c.State.Elements.Count, "there is nothing to blur outside");
             Rect cover = Sheet.Cover(new PixelRect(10, 20, 1000, 200), 300, 200);
             Check(cover.Contains(new Rect(10, 20, 1000, 200)) && Math.Abs(cover.Width / cover.Height - 1.5) < 0.001, "the background fills without distortion");
+        }
+
+        /// <summary>Nobody aims to the pixel: a line along the border, or a marker in a corner, is not outside.</summary>
+        private static void Border()
+        {
+            var area = new PixelRect(200, 150, 300, 200); // no side is an edge of the screen
+            EditorController With(ToolKind tool, double size)
+            {
+                var c = new EditorController(EditorState.For(Blank()).WithCrop(area), new FrameboiseSettings().Tools);
+                c.SetTool(tool);
+                c.ChangeStyle(s => s.WithSize(size));
+                return c;
+            }
+            foreach (ToolKind tool in new[] { ToolKind.Pencil, ToolKind.Rectangle, ToolKind.Ellipse, ToolKind.Arrow, ToolKind.Step })
+            {
+                double normal = ToolStyle.DefaultFor(tool).Size;
+                foreach (double size in new[] { normal, normal * 2 })
+                {
+                    foreach (double off in new double[] { -6, -3, 0, 1, 5, 12 }) // negative is past the border
+                    {
+                        string what = tool + " of " + size + ", " + off + " px from the border";
+                        EditorController c = With(tool, size);
+                        if (tool == ToolKind.Step)
+                        {
+                            Click(c, 200 + off, 150 + off);
+                            Click(c, 500 - off, 350 - off);
+                            Equal(2, c.State.Elements.Count, what + ": placed");
+                        }
+                        else
+                        {
+                            Drag(c, 200 + off, 150 + off, 500 - off, 350 - off);
+                            Equal(1, c.State.Elements.Count, what + ": drawn");
+                        }
+                        Equal(area, c.State.Sheet, what);
+                        Check(new Rect(199, 149, 302, 202).Contains(c.State.Elements[0].Ink), what + ": all of it shows");
+                    }
+                }
+            }
+
+            // An arrow bows to the side that has room, and keeps its usual bow where both do.
+            EditorController up = With(ToolKind.Arrow, 9);
+            Drag(up, 220, 160, 480, 160);
+            Equal(area, up.State.Sheet, "an arrow below the top edge");
+            Check(((ArrowElement)up.State.Elements[0]).Bow < 0, "bows down");
+            Drag(up, 220, 250, 480, 250);
+            Check(((ArrowElement)up.State.Elements[1]).Bow > 0, "bows up in the middle");
+
+            // Text begins inside.
+            EditorController typed = With(ToolKind.Text, 28);
+            TextElement asked = null;
+            typed.TextRequested += e => asked = e;
+            Click(typed, 197, 152);
+            typed.FinishText(asked, "Text");
+            Equal(area, typed.State.Sheet, "text at the corner");
+
+            // A line made thicker, or a box resized to the border.
+            EditorController thick = With(ToolKind.Rectangle, 4);
+            Drag(thick, 200, 150, 500, 350);
+            thick.ChangeStyle(s => s.WithSize(20));
+            Equal(area, thick.State.Sheet, "a thicker line");
+            EditorController resized = With(ToolKind.Rectangle, 4);
+            Drag(resized, 300, 200, 400, 250);
+            Drag(resized, 400, 250, 505, 354);
+            Equal(area, resized.State.Sheet, "a box resized to the border");
+
+            // Clearly outside is on purpose.
+            foreach (ToolKind tool in new[] { ToolKind.Pencil, ToolKind.Rectangle, ToolKind.Ellipse, ToolKind.Arrow })
+            {
+                EditorController c = With(tool, 4);
+                Drag(c, 300, 200, 530, 250);
+                Check(c.State.Sheet.Right >= 530 + Sheet.Margin && c.State.Sheet.Left == area.Left, tool + " drawn outside enlarges it");
+            }
+            EditorController step = With(ToolKind.Step, 40);
+            Click(step, 520, 250);
+            Check(step.State.Sheet.Right > 540, "a step placed outside enlarges it");
         }
 
         private static void Controls()

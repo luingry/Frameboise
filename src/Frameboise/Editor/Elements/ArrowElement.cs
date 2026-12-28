@@ -66,6 +66,8 @@ namespace Frameboise.Editor.Elements
 
         public override Rect PaintedBounds { get; }
 
+        public override double Spill => Style.Size / 2;
+
         public override bool HasBox => false;
 
         public override IReadOnlyList<Handle> Handles => new[]

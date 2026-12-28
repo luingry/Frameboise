@@ -25,6 +25,7 @@ namespace Frameboise.App
         // installer/Frameboise.iss uses both names.
         private const string MutexName = @"Local\Frameboise.SingleInstance";
         private const string HostTitle = "Frameboise.Host";
+        private const int LogTimeoutMs = 2000;
 
         [STAThread]
         private static int Main(string[] args)
@@ -60,13 +61,13 @@ namespace Frameboise.App
             Directory.CreateDirectory(home);
             ProfileOptimization.SetProfileRoot(home); // compiles what the last start used, on spare cores
             ProfileOptimization.StartProfile("startup.jitprofile");
-            var log = new FileLog(home);
+            var log = new LogFile(null, home);
             Diagnostics.Log = log;
             log.Info("Frameboise " + typeof(Program).Assembly.GetName().Version.ToString(3) + " starting");
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
             {
                 log.Error("Unhandled exception", e.ExceptionObject as Exception);
-                log.Flush();
+                log.Flush(LogTimeoutMs);
             };
             TaskScheduler.UnobservedTaskException += (s, e) =>
             {
@@ -90,7 +91,7 @@ namespace Frameboise.App
             shell.Start(showWindow: !atLogin);
             int code = app.Run();
             log.Info("Exit");
-            log.Flush();
+            log.Flush(LogTimeoutMs);
             return code;
         }
 

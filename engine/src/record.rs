@@ -126,12 +126,14 @@ pub fn run(r: &Record) -> bool {
             return false;
         }
     };
+    gpu::log_hardware();
     let control = Arc::new(Control::default());
     listen(control.clone());
     let progress = Progress::start(control.clone());
 
     let ended = record(r, file, &control);
     progress.stop();
+    ipc::log(&format!("The screen changed {} times", Control::read(&control.updates)));
 
     let (discard, error) = {
         let mut s = control.state();
@@ -190,14 +192,32 @@ fn create(r: &Record) -> Result<File> {
 /// Follows the host's commands. The thread is left behind when the process ends,
 /// because a blocked read of stdin cannot be interrupted.
 fn listen(control: Arc<Control>) {
-    let handle = move |command| match command {
-        Command::Stop => control.end(End::Stop),
-        Command::Discard => control.end(End::Discard),
-        Command::Pause if control.pause() => ipc::emit(Json::event("paused")),
-        Command::Resume if control.resume() => ipc::emit(Json::event("resumed")),
-        Command::Pause | Command::Resume => {}
+    let handle = move |command| {
+        ipc::log(&format!("Told to {command:?}"));
+        match command {
+            Command::Stop => control.end(End::Stop),
+            Command::Discard => control.end(End::Discard),
+            Command::Pause if control.pause() => ipc::emit(Json::event("paused")),
+            Command::Resume if control.resume() => ipc::emit(Json::event("resumed")),
+            Command::Pause | Command::Resume => {}
+        }
     };
     let _ = std::thread::Builder::new().name("commands".into()).spawn(move || ipc::read_commands(handle));
+}
+
+/// Seconds without getting any further after which the log says so. An encoder that looks
+/// ahead takes a few even when all is well, because a still screen has one frame a second.
+const STALL: u32 = 8;
+
+/// What a recording cannot go on without right now, or `None` when all is well.
+fn waiting_for(started: bool, paused: bool, ended: bool, frames: u64) -> Option<&'static str> {
+    match () {
+        _ if ended => Some("the end of the file"),
+        _ if paused => None,
+        _ if !started => Some("the first picture of the screen"),
+        _ if frames == 0 => Some("the first frame from the encoder"),
+        _ => None,
+    }
 }
 
 /// Reports once per second while recording.
@@ -210,9 +230,17 @@ impl Progress {
     fn start(control: Arc<Control>) -> Progress {
         let (done, wait) = std::sync::mpsc::channel::<()>();
         let run = move || {
+            let mut stalled = (None, 0);
             while wait.recv_timeout(Duration::from_secs(1)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
                 let ms = {
                     let s = control.state();
+                    let frames = Control::read(&control.frames);
+                    let what = waiting_for(s.clock.started(), s.paused, s.end.is_some(), frames);
+                    stalled = if what == stalled.0 { (what, stalled.1 + 1) } else { (what, 1) };
+                    if let (Some(what), STALL) = stalled {
+                        let (updates, dropped) = (Control::read(&control.updates), Control::read(&control.dropped));
+                        ipc::log(&format!("Waiting for {what} for {STALL} s; the screen changed {updates} times, {frames} frames encoded, {dropped} dropped"));
+                    }
                     if !s.clock.started() || s.paused || s.end.is_some() {
                         continue;
                     }
@@ -255,6 +283,7 @@ fn record(r: &Record, file: File, control: &Arc<Control>) -> Result<Outcome> {
         _ => (Gpu::new(None)?, None, Rect::new(0, 0, r.rect.w, r.rect.h)),
     };
     let (region, output) = sizes(r.kind, region, r.max_width)?;
+    ipc::log(&format!("Region {}x{} at {},{}; output {}x{}", region.w, region.h, region.x, region.y, output.0, output.1));
 
     let mut desktop = Desktop::new(&gpu, region.w, region.h)?;
     let mut composer = Composer::new(&gpu, (region.w, region.h), output, r.cursor)?;
@@ -412,6 +441,7 @@ fn pump(source: &mut dyn Source, desktop: &mut Desktop, composer: &mut Composer,
             Update::Idle => {}
             // An empty `dirty` means that the change was outside the region.
             Update::Frame { at: when, dirty } => {
+                Control::count(&control.updates);
                 let now = clock::now();
                 due = (due + interval).max(now + interval / 2);
                 if !dirty.is_empty() {
@@ -463,6 +493,7 @@ fn pump(source: &mut dyn Source, desktop: &mut Desktop, composer: &mut Composer,
             continue;
         }
         if last.is_none() {
+            ipc::log("First picture of the screen sent to the encoder");
             sink.started(composer.output);
         }
         last = Some(time);
@@ -473,6 +504,15 @@ fn pump(source: &mut dyn Source, desktop: &mut Desktop, composer: &mut Composer,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stall_is_named_by_what_is_missing() {
+        assert_eq!(waiting_for(false, false, false, 0), Some("the first picture of the screen"));
+        assert_eq!(waiting_for(true, false, false, 0), Some("the first frame from the encoder"));
+        assert_eq!(waiting_for(true, false, false, 1), None);
+        assert_eq!(waiting_for(true, true, false, 0), None);
+        assert_eq!(waiting_for(true, true, true, 9), Some("the end of the file"));
+    }
 
     #[test]
     fn output_sizes() {

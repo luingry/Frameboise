@@ -23,6 +23,7 @@ namespace Frameboise.Tests
             ["Shortcuts: a conflict is named, and replacing takes it from the other"] = Conflicts,
             ["Settings: round trip, normalization and .bak"] = SettingsStoreWorks,
             ["Settings: without a folder nothing is written"] = SettingsInMemory,
+            ["Log: details stay in the module's file, which does not grow without end"] = Log,
             ["Tool styles: wheel steps, limits and colors"] = ToolStyles,
             ["Format: time and sizes in both languages"] = Formats,
             ["Picker: click, drag, square, move, wheel"] = Selection,
@@ -30,6 +31,54 @@ namespace Frameboise.Tests
             ["Detection: areas nest and end with the monitor"] = Nesting,
             ["Detection: finds a panel and a picture in a screenshot"] = Visual,
         };
+
+        private sealed class HostLog : SwissTechKnife.Sdk.IModuleLog
+        {
+            public readonly List<string> Lines = new List<string>();
+
+            public void Info(string message) => Lines.Add("info " + message);
+
+            public void Warn(string message) => Lines.Add("warn " + message);
+
+            public void Error(string message, Exception exception = null) => Lines.Add("error " + message);
+        }
+
+        private static void Log()
+        {
+            var host = new HostLog();
+            string folder = Path.Combine(Root, "log", "logs");
+            var log = new LogFile(host, folder);
+            Check(!Directory.Exists(folder), "nothing on the disk before the first line");
+            log.Info("one");
+            log.Detail(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "two"));
+            log.Warn("three");
+            log.Error("four", new InvalidOperationException("why"));
+            log.Flush(5000);
+            string[] lines = File.ReadAllLines(log.Path);
+            Check(lines.Length == 5 && lines[0].EndsWith("INFO  one") && lines[1].EndsWith(@" %USERPROFILE%\two") && lines[2].EndsWith("WARN  three") && lines[3].EndsWith("ERROR four") && lines[4].Contains("why"), string.Join("|", lines));
+            Equal("info one|warn three|error four", string.Join("|", host.Lines), "the host's log, without the details");
+
+            var small = new LogFile(null, Path.Combine(Root, "log", "small"), 1000);
+            for (int i = 0; i < 100; i++)
+            {
+                small.Detail("line " + i + new string('.', 80));
+                small.Flush(5000);
+            }
+            string previous = Path.ChangeExtension(small.Path, ".old.log");
+            Equal(2, Directory.GetFiles(Path.GetDirectoryName(small.Path)).Length, "this file and the previous one");
+            Check(new FileInfo(small.Path).Length < 1200 && new FileInfo(previous).Length < 1200, "neither passes the limit by more than a line");
+            Check(File.ReadAllText(small.Path).Contains("line 99."), "the newest line is there");
+
+            var many = new LogFile(null, Path.Combine(Root, "log", "many"));
+            System.Threading.Tasks.Parallel.For(0, 500, i => many.Detail("line " + i));
+            many.Flush(5000);
+            Equal(500, File.ReadAllLines(many.Path).Length, "none is lost when several threads write");
+
+            var none = new LogFile(host, null);
+            none.Info("five");
+            none.Detail("six");
+            Check(none.Path == null && host.Lines.Last() == "info five", "without a folder, only the host's");
+        }
 
         private static void TablesMatch()
         {

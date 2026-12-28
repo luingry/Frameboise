@@ -89,6 +89,9 @@ namespace Frameboise.Editor.Elements
             }
         }
 
+        /// <summary>How much of a line that runs exactly along an edge is past it: half its thickness.</summary>
+        public virtual double Spill => 0;
+
         public abstract IReadOnlyList<Handle> Handles { get; }
 
         /// <summary>Whether the selection shows a box, or only end points.</summary>
