@@ -10,12 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/luingry/Frameboise/releases/latest"><b>Download for Windows</b></a>
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/github/v/release/luingry/Frameboise?style=flat-square&color=E8386C" alt="Latest version" />
-  <img src="https://img.shields.io/badge/SwissTechKnife-module-E8386C?style=flat-square" alt="Also a SwissTechKnife module" />
+  <a href="https://github.com/luingry/Frameboise/releases/latest"><img src="https://img.shields.io/github/v/release/luingry/Frameboise?style=flat-square&label=release&color=E8386C" alt="Latest release" /></a>
+  <img src="https://img.shields.io/badge/SwissTechKnife-module-E8743C?style=flat-square" alt="Also a SwissTechKnife module" />
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 | 11" />
   <img src="https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?style=flat-square" alt=".NET Framework 4.8" />
   <img src="https://img.shields.io/badge/languages-English%20%7C%20Portugu%C3%AAs-555?style=flat-square" alt="English | Português" />
@@ -23,7 +19,9 @@
 </p>
 
 <p align="center">
-  <a href="#getting-started"><b>Getting started</b></a>
+  <a href="https://github.com/luingry/Frameboise/releases/latest"><b>⬇ Download for Windows</b></a>
+  &nbsp;·&nbsp;
+  <a href="#getting-started">Getting started</a>
   &nbsp;·&nbsp;
   <a href="#the-editor">The editor</a>
   &nbsp;·&nbsp;
