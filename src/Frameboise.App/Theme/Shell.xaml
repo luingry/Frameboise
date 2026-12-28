@@ -1,0 +1,34 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib"
+                    xmlns:ui="clr-namespace:SwissTechKnife.Sdk;assembly=SwissTechKnife.Sdk">
+    <!-- What the window of the standalone app adds to the host theme: the same title bar as SwissTechKnife's. -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/SwissTechKnife.Sdk;component/Theme/Tokens.xaml" />
+        <ResourceDictionary Source="/SwissTechKnife.Sdk;component/Theme/Buttons.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <sys:Double x:Key="Shell.CaptionWidth">46</sys:Double>
+    <sys:Double x:Key="Shell.CaptionGlyph">10</sys:Double>
+    <sys:Double x:Key="Shell.Logo">18</sys:Double>
+    <sys:Double x:Key="Shell.PageWidth">860</sys:Double>
+    <sys:Double x:Key="Shell.PageRise">10</sys:Double>
+
+    <Style x:Key="Shell.Caption" TargetType="Button" BasedOn="{StaticResource Button.Ghost}">
+        <Setter Property="Width" Value="{StaticResource Shell.CaptionWidth}" />
+        <Setter Property="Height" Value="{StaticResource Size.TitleBar}" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="FontSize" Value="{StaticResource Shell.CaptionGlyph}" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Cursor" Value="Arrow" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="ui:Ui.CornerRadius" Value="0" />
+        <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+    </Style>
+
+    <Style x:Key="Shell.Caption.Close" TargetType="Button" BasedOn="{StaticResource Shell.Caption}">
+        <Setter Property="ui:Ui.HoverBackground" Value="{StaticResource Brush.Danger.Strong}" />
+        <Setter Property="ui:Ui.PressedBackground" Value="{StaticResource Brush.Overlay.Darken}" />
+    </Style>
+</ResourceDictionary>

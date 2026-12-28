@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,12 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.8.0",
+      "notes": [
+        "Frameboise also works without SwissTechKnife: the installer on the release page has the same tool as an app of its own, with an icon in the notification area and the option to start with Windows."
+      ]
+    },
     {
       "version": "0.7.0",
       "notes": [

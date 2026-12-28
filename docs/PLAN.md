@@ -20,6 +20,7 @@ Frame + framboise. Written on 2026-12-26 for whoever implements it, with no othe
 | 10 | Package, CI, catalog | **Done**: 0.1.0 published on 2026-12-26 and listed in the SwissTechKnife catalog, which takes later versions by itself |
 | 11 | Scrolling screenshot (R25) | Implemented and tested with simulated pages, to try on real applications |
 | 12 | Copy text (R28) | Implemented and tested, to try on real applications |
+| 13 | On its own, without SwissTechKnife (R41) | Implemented and tested on an invisible desktop, to try installed |
 
 "To try" means the code runs in tests that use no real screen, sound or shortcut, because the owner was using the PC. The list of what is left to check by hand is in section 8.
 
@@ -67,6 +68,7 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R38. (2026-12-27) The area is resized from any point of its outline, not only from the handles.
 - R39. (2026-12-27) A step dragged by its circle keeps its tip where it points; dragged by the tip, it moves whole and keeps its shape.
 - R40. (2026-12-27) The shortcut of each editor tool can be changed in the settings. Choosing one that the application already uses says which function would lose it, and asks.
+- R41. (2026-12-28) It also works without SwissTechKnife, and each GitHub release has an `.exe` for that.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -106,7 +108,9 @@ These are single short runs, enough to choose a design, not benchmarks. The game
 
 | Topic | Decision |
 |---|---|
-| Shape | SwissTechKnife module only, `activation: startup`, `loadMode: memory`. No standalone app. A DevHost runs it during development, as in Tamarillo. |
+| Shape | One module with two hosts: SwissTechKnife (`activation: startup`, `loadMode: memory`) and, since 0.8.0, `Frameboise.exe`. The DevHost makes the snapshots. |
+| On its own (R41) | `src/Frameboise.App` implements `IModuleContext` and loads the same `Frameboise.Module.dll` and SDK theme, so there is no second interface to maintain. It adds a window with the page and the settings, an icon in the notification area (`Shell_NotifyIcon`, no WinForms), start with Windows, the language and one instance per user. Messages show at the bottom of the screen in use, never over a game. Its folder, `%LOCALAPPDATA%\Frameboise`, has the layout of the host's. With no language chosen it follows Windows. Changing it creates the module again, once no capture is open. |
+| Installer | Inno Setup, per user, no administrator, as in Clicket. Not a single portable file: the engine is a second program, and unpacking one to run it at every start is what antiviruses distrust. It closes the running app through its invisible window. Not signed, and there is no update check yet. |
 | Default shortcuts | Screenshot `Ctrl+PrtSc`, video `Shift+PrtSc`, GIF `Ctrl+Shift+PrtSc`, scrolling screenshot `Ctrl+Alt+PrtSc`. Plain `PrtSc` belongs to the Windows 11 Snipping Tool unless the user turns that off. Avoid Ctrl+Alt defaults: that is AltGr on ABNT2 keyboards. The scrolling one is the exception, because AltGr + PrtSc types nothing. |
 | Shortcut mechanism | `RegisterHotKey` on a message-only window. No keyboard hook, so there is nothing at idle and nothing for an anti-cheat to object to. |
 | Stopping a recording | The same shortcut that started it, or the pill's Stop button. |
@@ -156,9 +160,11 @@ Frameboise/
     Scrolling/                ScrollShot, ScrollLoop, Stitcher, ScrollMatch, ScreenArea, ScrollPanel
     Recording/                RecorderSession, RecordingPill, RecordingFrame, ResultCard
     Native/  Theme/  Views/   P/Invoke; Brand, Tokens, Icons, Controls; HomeView, SettingsView
-  src/Frameboise.DevHost/     runs without the host; --snapshot <dir> [en|pt-BR]
+  src/Frameboise.App/         Frameboise.exe: the module without SwissTechKnife
+  src/Frameboise.DevHost/     for development; --snapshot <dir> [en|pt-BR]
   tests/Frameboise.Tests/
-  scripts/                    build, pack, render-brand, update-sdk
+  installer/                  Inno Setup script
+  scripts/                    build, pack, build-installer, test-installer, render-brand, update-sdk
 ```
 
 Tamarillo (`../Tamarillo`) is the closest sibling: copy its project files, `build.ps1`, `pack.ps1`, DevHost, `SettingsStore`, `Theme.cs`, completion card pattern and release workflow. Use Clicket or the host for the two-language `Strings`, because Tamarillo's UI is Portuguese only.
@@ -411,6 +417,8 @@ Every phase ends with `scripts/build.ps1` passing, snapshots reviewed, `ERRORS.m
 
 **10. Release.** `pack.ps1` includes the engine, the workflow builds Rust and .NET, first catalog entry, README with screenshots. *Done when the module installs from the host's store. Creating the GitHub repository and publishing need the owner's go-ahead.*
 
+**13. On its own.** `Frameboise.App`, the installer and its place in the release. *Done when the installed app captures, records and starts with Windows on a PC without SwissTechKnife, and the release has both files.*
+
 Phases 6 to 8 touch only `engine/` and `Recording/`, so they can run in parallel with 3 to 5 once phase 2 is in.
 
 ### Tests
@@ -479,6 +487,7 @@ A quick web search found no app named Frameboise. Trademarks and domains were no
 |---|---|
 | Idle module, 4 s | 0 to 16 ms of processor in all, no timer, no engine process |
 | Memory in Task Manager, page and settings open | 26 MB on the real desktop with a hidden window (296 MB before, in the owner's DevHost) |
+| `Frameboise.exe` on its own, 3 s after starting, on the invisible desktop | 24 MB with the page open, 14 MB with only the shortcuts |
 | The same during a session, monitors of 2560x1080 and 1920x1080 | Picker open 37 MB, editor 39, after copying 47, closed 36; the same after seven captures |
 | Shortcut to picker visible | 20 to 60 ms, also after the two minutes |
 | New process to page drawn | About 0.55 s, of which some 0.25 s are .NET and WPF starting |
@@ -581,3 +590,4 @@ HEVC at 90: 4307 kbps, 48.9 / 46.2 dB. Microsoft's software encoder: QP 24 at 70
 7. Copying the text of a browser, a PDF, a video and a game, from the editor and with T in the picker.
 8. Sleep, monitor unplugged, UAC prompt and full disk during a recording.
 9. Several captures open at once: the controls follow the focus and the pointer, a new capture hides them and they come back, clicks reach each one with a tool active.
+10. The installed `Frameboise.exe`: the four shortcuts, the icon's menu, starting with Windows, and installing a new version over a running one.

@@ -47,7 +47,7 @@ namespace Frameboise.Tests
         private static void KeysExist()
         {
             Check(Repository != null, "Run from the repository");
-            string source = string.Join("\n", Directory.EnumerateFiles(Path.Combine(Repository, "src", "Frameboise"), "*.*", SearchOption.AllDirectories)
+            string source = string.Join("\n", new[] { "Frameboise", "Frameboise.App" }.SelectMany(p => Directory.EnumerateFiles(Path.Combine(Repository, "src", p), "*.*", SearchOption.AllDirectories))
                 .Where(f => (f.EndsWith(".cs") || f.EndsWith(".xaml")) && !f.Contains(@"\obj\") && !f.Contains(@"\bin\") && !f.EndsWith("Strings.cs")).Select(File.ReadAllText));
             var used = new HashSet<string>(Regex.Matches(source, @"(?:Strings\.(?:Get|Format|Has)\(""|\{fb:Loc )([A-Z][A-Za-z0-9_.]+)").Cast<Match>().Select(m => m.Groups[1].Value).Where(k => !k.EndsWith(".")));
             string[] unknown = used.Where(k => !Strings.Has(k)).ToArray();

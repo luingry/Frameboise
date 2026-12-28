@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Frameboise.Capture;
 using Frameboise.Core;
+using SwissTechKnife.Sdk;
 
 namespace Frameboise.Ui
 {
@@ -12,13 +13,18 @@ namespace Frameboise.Ui
         private readonly FloatWindow _window;
 
         public Notice(string text, bool ok, PixelRect area, MonitorInfo monitor)
+            : this(text, ok ? NotificationKind.Success : NotificationKind.Error, area, monitor, hideFromCapture: false)
         {
-            FrameworkElement view = View(text, ok);
+        }
+
+        public Notice(string text, NotificationKind kind, PixelRect area, MonitorInfo monitor, bool hideFromCapture)
+        {
+            FrameworkElement view = View(text, kind);
             Size size = FloatWindow.SizeOn(view, monitor);
-            _window = new FloatWindow(view, hideFromCapture: false) { IsHitTestVisible = false };
+            _window = new FloatWindow(view, hideFromCapture) { IsHitTestVisible = false };
             _window.Closed += (s, e) => Closed?.Invoke(this);
             _window.ShowAt(Place(area, monitor.Work, (int)size.Width, (int)size.Height, (int)(Theme.Number("Pick.LabelGap") * monitor.Scale)));
-            Theme.Flash(view, ok ? "Motion.Toast" : "Motion.ToastProblem", _window.Close);
+            Theme.Flash(view, kind == NotificationKind.Success ? "Motion.Toast" : "Motion.ToastProblem", _window.Close);
         }
 
         public event Action<Notice> Closed;
@@ -41,22 +47,29 @@ namespace Frameboise.Ui
             return new PixelRect(left, top, width, height);
         }
 
-        internal static FrameworkElement View(string text, bool ok)
+        internal static FrameworkElement View(string text, bool ok) => View(text, ok ? NotificationKind.Success : NotificationKind.Error);
+
+        /// <summary>A mark for what worked or failed; information has none.</summary>
+        internal static FrameworkElement View(string text, NotificationKind kind)
         {
+            bool ok = kind == NotificationKind.Success;
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 10, 16, 10) };
-            row.Children.Add(new IconView
+            if (kind != NotificationKind.Info)
             {
-                Icon = ok ? "Icon.Check" : "Icon.Close",
-                Width = 18,
-                Height = 18,
-                Foreground = Theme.Brush(ok ? "Brush.Success" : "Brush.Danger"),
-                VerticalAlignment = VerticalAlignment.Center,
-            });
+                row.Children.Add(new IconView
+                {
+                    Icon = ok ? "Icon.Check" : "Icon.Close",
+                    Width = 18,
+                    Height = 18,
+                    Foreground = Theme.Brush(ok ? "Brush.Success" : "Brush.Danger"),
+                    Margin = new Thickness(0, 0, 10, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
             row.Children.Add(new TextBlock
             {
                 Text = text,
                 Style = Theme.Get<Style>("Text.BodyStrong"),
-                Margin = new Thickness(10, 0, 0, 0),
                 MaxWidth = 520,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center,

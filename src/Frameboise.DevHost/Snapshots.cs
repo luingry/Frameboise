@@ -10,6 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Frameboise.App;
 using Frameboise.Capture;
 using Frameboise.Core;
 using Frameboise.Editor;
@@ -44,6 +45,7 @@ namespace Frameboise.DevHost
             Recording();
             Scrolling();
             Pages();
+            App();
             return 0;
         }
 
@@ -524,6 +526,36 @@ namespace Frameboise.DevHost
                 Pump(900);
                 Save(card, "page-4-shortcut-conflicts");
             }
+        }
+
+        // ═══ The app without SwissTechKnife ═══
+
+        private static void App()
+        {
+            string language = Strings.Culture.Name == "pt-BR" ? "pt-BR" : "en";
+            var module = new FrameboiseModule();
+            module.Initialize(new DevContext(Path.Combine(Path.GetTempPath(), "frameboise-snapshots"), Dispatcher.CurrentDispatcher, log: false));
+            Strings.SetLanguage(language);
+            var view = new ShellView(module, new SampleOptions { Language = language });
+            view.Home.Show(new RecentRecording[0], @"C:\Users\You\Videos\Frameboise");
+            using (Host(view, 940, 780))
+            {
+                Pump(500);
+                Save(view, "app-1-captures");
+                view.IsOnSettings = true;
+                Pump(900);
+                Save(view, "app-2-settings");
+            }
+            module.Dispose();
+        }
+
+        private sealed class SampleOptions : IShellOptions
+        {
+            public string Language { get; set; }
+
+            public bool KeepRunning { get; set; } = true;
+
+            public bool StartWithWindows { get; set; } = true;
         }
 
         // ═══ Tools ═══

@@ -59,6 +59,9 @@ namespace Frameboise
 
         public bool IsRecording => _recorder != null;
 
+        /// <summary>Stopping now would lose something: a capture being taken, an open editor, a recording or its card.</summary>
+        internal bool IsInUse => _busy || _recorder != null || _editors.Count > 0 || _cards.Count > 0;
+
         /// <summary>Shortcut states or the recording changed.</summary>
         public event Action StatusChanged;
 

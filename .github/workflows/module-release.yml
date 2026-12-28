@@ -1,8 +1,8 @@
-name: Release SwissTechKnife module
+name: Release
 
-# A new module version on main publishes v<version> with the package <id>-<version>.zip. The SwissTechKnife
-# catalog sync picks the release up on its own (docs/MODULES.md in the host repository); notes for the catalog
-# come from the "releaseNotes" entry for that version in module.json.
+# A new version on main publishes v<version> with two files: the installer of the app, Frameboise-Setup-<version>.exe,
+# and the SwissTechKnife module, <id>-<version>.zip. The SwissTechKnife catalog sync picks the module up on its own
+# (docs/MODULES.md in the host repository). The notes come from the "releaseNotes" entry for that version in module.json.
 on:
   push:
     branches: [main]
@@ -47,6 +47,12 @@ jobs:
           if ($summary -notmatch ' 0 failed$') { throw "Tests failed (exit code $code): $summary" }
           if ($code -ne 0) { Write-Host "All tests passed; ignoring exit code $code from process teardown." }
           exit 0
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1 -NoBuild
+      - name: Test installer
+        shell: pwsh
+        run: ./scripts/test-installer.ps1
       - name: Publish release
         shell: pwsh
         env:
@@ -58,17 +64,25 @@ jobs:
           $tag = "v$version"
           $zip = "artifacts/$($manifest.id)-$version.zip"
           if (-not (Test-Path -LiteralPath $zip)) { throw "$zip was not produced." }
-          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "| Package | sha256 | size |`n|---|---|---|`n| ``$(Split-Path -Leaf $zip)`` | ``$hash`` | $((Get-Item $zip).Length) |" | Add-Content $env:GITHUB_STEP_SUMMARY
+          $setup = "artifacts/Frameboise-Setup-$version.exe"
+          if (-not (Test-Path -LiteralPath $setup)) { throw "$setup was not produced." }
+          "| File | sha256 | size |`n|---|---|---|" | Add-Content $env:GITHUB_STEP_SUMMARY
+          foreach ($file in $setup, $zip) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "| ``$(Split-Path -Leaf $file)`` | ``$hash`` | $((Get-Item $file).Length) |" | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
           gh release view $tag --json tagName *> $null
           if ($LASTEXITCODE -eq 0) { Write-Host "Release $tag already exists; nothing to publish."; exit 0 }
           $own = @($manifest.releaseNotes | Where-Object { $_.version -eq $version }) | Select-Object -First 1
           $notes = @($own.notes | ForEach-Object { "- $_" }) -join "`n"
           if (-not $notes) { $notes = "Version $version." }
-          gh release create $tag $zip --target $env:GITHUB_SHA --title "Frameboise $version" --notes $notes
+          $notes += "`n`n**Frameboise-Setup-$version.exe** installs the app. The .zip is the SwissTechKnife module, which SwissTechKnife installs by itself."
+          gh release create $tag $setup $zip --target $env:GITHUB_SHA --title "Frameboise $version" --notes $notes
           if ($LASTEXITCODE -ne 0) { throw "Failed to publish $tag." }
       - uses: actions/upload-artifact@v4
         with:
-          name: module-package
-          path: artifacts/*.zip
+          name: packages
+          path: |
+            artifacts/*.zip
+            artifacts/*.exe
           if-no-files-found: error

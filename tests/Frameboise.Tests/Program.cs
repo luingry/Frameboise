@@ -36,7 +36,7 @@ namespace Frameboise.Tests
             }
             try
             {
-                IEnumerable<KeyValuePair<string, Action>> tests = inside ? WindowTests.Part(args) : CoreTests.All.Concat(EditorTests.All).Concat(ExportTests.All).Concat(RecordingTests.All).Concat(ScrollTests.All).Concat(TextTests.All).Concat(WindowTests.All);
+                IEnumerable<KeyValuePair<string, Action>> tests = inside ? WindowTests.Part(args) : CoreTests.All.Concat(AppTests.All).Concat(EditorTests.All).Concat(ExportTests.All).Concat(RecordingTests.All).Concat(ScrollTests.All).Concat(TextTests.All).Concat(WindowTests.All);
                 foreach (KeyValuePair<string, Action> test in tests)
                 {
                     if (inside || args.Length == 0 || args.Any(a => test.Key.IndexOf(a, StringComparison.OrdinalIgnoreCase) >= 0))

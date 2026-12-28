@@ -6,11 +6,16 @@
 
 <p align="center">
   <strong>Frame it, mark it up, share it.</strong><br />
-  Screenshots with a real annotation editor, scrolling ones included, plus video and GIF of any part of the screen. A SwissTechKnife module.
+  Screenshots with a real annotation editor, scrolling ones included, plus video and GIF of any part of the screen.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/SwissTechKnife-module-E8386C?style=flat-square" alt="SwissTechKnife module" />
+  <a href="https://github.com/luingry/Frameboise/releases/latest"><b>Download for Windows</b></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/github/v/release/luingry/Frameboise?style=flat-square&color=E8386C" alt="Latest version" />
+  <img src="https://img.shields.io/badge/SwissTechKnife-module-E8386C?style=flat-square" alt="Also a SwissTechKnife module" />
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 | 11" />
   <img src="https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?style=flat-square" alt=".NET Framework 4.8" />
   <img src="https://img.shields.io/badge/languages-English%20%7C%20Portugu%C3%AAs-555?style=flat-square" alt="English | Português" />
@@ -53,8 +58,12 @@ Frameboise does all of it from four shortcuts.
 
 ## Getting started
 
-1. Open [SwissTechKnife](https://github.com/luingry/SwissTechKnife) → **Modules** → **Frameboise** → **Install**.
-2. Press a shortcut anywhere, even with SwissTechKnife closed to the notification area:
+Frameboise comes in two forms, with the same tools. Choose one:
+
+- **On its own.** Download `Frameboise-Setup-<version>.exe` from the [latest release](https://github.com/luingry/Frameboise/releases/latest) and open it. It needs no administrator rights. Windows may warn about an unknown publisher, because the file is not signed: **More info** → **Run anyway**.
+- **In SwissTechKnife.** Open [SwissTechKnife](https://github.com/luingry/SwissTechKnife) → **Modules** → **Frameboise** → **Install**.
+
+Then press a shortcut anywhere, even with the window closed:
 
 | Shortcut | What it does |
 |---|---|
@@ -63,7 +72,15 @@ Frameboise does all of it from four shortcuts.
 | **Shift + PrtSc** | Records video (MP4). Press again to stop |
 | **Ctrl + Shift + PrtSc** | Records a GIF. Press again to stop |
 
-You can change all of them in the module's settings. The same actions are on the module's page and in the SwissTechKnife menu in the notification area.
+You can change all of them in the settings. The same actions are in the window and in the icon's menu in the notification area.
+
+<p align="center">
+  <img src="docs/images/app.png" alt="The Frameboise window: the four captures with their shortcuts, and the latest recordings" width="620" />
+</p>
+
+On its own, Frameboise stays in the notification area when you close the window. To have the shortcuts ready every day, turn on **Start with Windows** in the settings. To update, install the new version over the old one: your settings stay.
+
+With both forms running, the first one to start keeps the shortcuts, and the other shows them as taken. Keep only one.
 
 ## Choosing the area
 
@@ -166,25 +183,28 @@ Frameboise only uses public Windows features: it never injects into, hooks or re
 
 ## Where your data lives
 
-Captures stay on your PC, and only in the files you save or record. Frameboise has no account, no upload and no telemetry. Settings are kept by SwissTechKnife in the module's data folder.
+Captures stay on your PC, and only in the files you save or record. Frameboise has no account, no upload and no telemetry. Settings stay in `%LOCALAPPDATA%\Frameboise`, or in the module's data folder inside SwissTechKnife.
 
 ## Requirements
 
-Windows 10 or 11 (64-bit) and SwissTechKnife. .NET Framework 4.8 is already part of Windows.
+Windows 10 or 11 (64-bit). .NET Framework 4.8 is already part of Windows.
 
 Recording MP4 needs a graphics card with its driver installed, including the one built into the processor. In a virtual machine without one, only GIF works.
 
 ## For developers
 
-The interface is C#/WPF inside SwissTechKnife. A small Rust program, `frameboise-engine.exe`, records and reads text, and runs only while needed.
+The interface is C#/WPF: one module, hosted by SwissTechKnife or by `Frameboise.exe` (`src/Frameboise.App`). A small Rust program, `frameboise-engine.exe`, records and reads text, and runs only while needed.
 
 ```powershell
 powershell -File scripts/build.ps1              # engine + module + tests + module package
 powershell -File scripts/build.ps1 -SkipEngine  # reuse the engine built before
+powershell -File scripts/build-installer.ps1    # all of it, plus the installer (needs Inno Setup 6)
 powershell -File scripts/render-brand.ps1       # after editing the logo
 ```
 
-You need the .NET SDK, Rust with the MSVC toolchain and the Visual Studio C++ Build Tools. `Frameboise.DevHost` runs the module without SwissTechKnife, and `--snapshot <folder> [en|pt-BR]` renders every screen to images.
+You need the .NET SDK, Rust with the MSVC toolchain and the Visual Studio C++ Build Tools. `Frameboise.DevHost --snapshot <folder> [en|pt-BR]` renders every screen to images.
+
+A new version in `Directory.Build.props`, pushed to `main`, publishes a release with the installer and the module.
 
 - [Requirements, decisions and design](docs/PLAN.md)
 - Known problems and their fixes: [ERRORS.md](ERRORS.md)

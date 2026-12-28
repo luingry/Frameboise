@@ -249,10 +249,12 @@ namespace Frameboise.Tests
             public long Committed;
         }
 
-        internal static Usage Read()
+        internal static Usage Read() => Read(Process.GetCurrentProcess());
+
+        internal static Usage Read(Process process)
         {
             var counters = new PROCESS_MEMORY_COUNTERS_EX2 { cb = Marshal.SizeOf(typeof(PROCESS_MEMORY_COUNTERS_EX2)) };
-            GetProcessMemoryInfo(Process.GetCurrentProcess().Handle, ref counters, counters.cb);
+            GetProcessMemoryInfo(process.Handle, ref counters, counters.cb);
             return new Usage { Resident = (long)counters.PrivateWorkingSetSize >> 20, Committed = (long)counters.PrivateUsage >> 20 };
         }
 

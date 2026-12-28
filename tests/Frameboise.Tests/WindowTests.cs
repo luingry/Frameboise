@@ -37,6 +37,7 @@ namespace Frameboise.Tests
         {
             ["Windows: editor, picker, clipboard and module, on an invisible desktop"] = () => RunInside("windows"),
             ["Windows: copying text, on an invisible desktop"] = () => RunInside("text"),
+            ["Windows: the app without SwissTechKnife, on an invisible desktop"] = () => RunInside("app"),
             ["Memory: at rest, in use and after it, on an invisible desktop"] = () => RunInside("memory"),
             ["Memory: opening, on an invisible desktop"] = () => RunInside("opening"),
         };
@@ -157,6 +158,7 @@ namespace Frameboise.Tests
             {
                 case "memory": return MemoryTests.Inside;
                 case "opening": return MemoryTests.Opening;
+                case "app": return AppTests.Inside;
                 case "text": return TextTests.Inside;
                 default: return Inside;
             }

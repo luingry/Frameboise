@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Frameboise.exe: the module on its own, for those who do not use SwissTechKnife. It stands in for the host
+    (window, notification-area icon, start with Windows) and adds nothing to what the module does.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Frameboise</AssemblyName>
+    <RootNamespace>Frameboise.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\assets\brand\frameboise.ico</ApplicationIcon>
+    <StartupObject>Frameboise.App.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Copied next to the exe: this process is the host. -->
+    <Reference Include="SwissTechKnife.Sdk" HintPath="..\..\lib\SwissTechKnife.Sdk.dll" Private="true" />
+    <Reference Include="System.Runtime.Serialization" />
+    <ProjectReference Include="..\Frameboise\Frameboise.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Frameboise.Tests" />
+    <InternalsVisibleTo Include="Frameboise.DevHost" />
+  </ItemGroup>
+</Project>

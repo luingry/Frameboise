@@ -19,6 +19,7 @@
     <None Include="$(EngineExe)" Condition="Exists('$(EngineExe)')" Link="frameboise-engine.exe" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Frameboise" />
     <InternalsVisibleTo Include="Frameboise.Tests" />
     <InternalsVisibleTo Include="Frameboise.DevHost" />
   </ItemGroup>

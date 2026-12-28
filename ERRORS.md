@@ -1,5 +1,16 @@
 # Errors and solutions
 
+## 2026-12-28: a test never sees the app's window open on the invisible desktop
+
+- **Symptom:** `App: opens once...` timed out waiting for the window, although `Frameboise.exe` had opened it.
+- **Cause:** `IsWindowVisible` is always false on a window station that is not the interactive one.
+- **Fix:** the test reads the window's own style, `GetWindowLong(GWL_STYLE) & WS_VISIBLE`.
+
+## 2026-12-28: leaving the app would cut a recording in progress
+
+- **Symptom:** found while reading the code, not seen in use: `Application.Shutdown` closes every window before the module is stopped.
+- **Fix:** `StandaloneHost.Exit` and `SessionEnding` stop the module first, then the application.
+
 ## 2026-12-27: NVIDIA's encoder ignores a field of a structure, without an error
 
 - **Symptom:** the QP map per block had no effect in `nvenc.rs`; everything else worked.

@@ -16,5 +16,6 @@
     <!-- Here the SDK is copied next to the exe: this process is the host. -->
     <Reference Include="SwissTechKnife.Sdk" HintPath="..\..\lib\SwissTechKnife.Sdk.dll" Private="true" />
     <ProjectReference Include="..\Frameboise\Frameboise.csproj" />
+    <ProjectReference Include="..\Frameboise.App\Frameboise.App.csproj" />
   </ItemGroup>
 </Project>

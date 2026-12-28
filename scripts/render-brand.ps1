@@ -4,6 +4,7 @@
       assets/brand/png/logo-<size>.png   PNG exports
       assets/brand/png/mark-512.png      mark on transparent background
       assets/brand/catalog-tile-256.png  full-bleed tile for the host catalog
+      assets/brand/installer/*.bmp       pictures of the installer, at 1x and 2x
     Run with Windows PowerShell (STA, WPF available):  powershell -File scripts/render-brand.ps1
 #>
 $ErrorActionPreference = 'Stop'
@@ -50,6 +51,32 @@ Save-Png (Render-Drawing $logo 512) (Join-Path $pngDir 'logo-512.png')
 Save-Png (Render-Drawing $mark 512) (Join-Path $pngDir 'mark-512.png')
 # Full-bleed 256 px tile for the SwissTechKnife catalog (catalog/icons/frameboise.png in the host repository).
 Save-Png (Render-Drawing $dict['Brand.TileDrawing'] 256) (Join-Path $brandDir 'catalog-tile-256.png')
+
+# The installer takes 24-bit bitmaps, with no transparency: the logo on the color of its badge, or on white like the page.
+$installerDir = Join-Path $brandDir 'installer'
+New-Item -ItemType Directory -Force $installerDir | Out-Null
+function Save-Wizard($drawing, [int]$width, [int]$height, [double]$share, $background) {
+    $visual = New-Object Windows.Media.DrawingVisual
+    $dc = $visual.RenderOpen()
+    $dc.DrawRectangle($background, $null, (New-Object Windows.Rect 0, 0, $width, $height))
+    $size = $width * $share
+    $dc.PushTransform((New-Object Windows.Media.TranslateTransform (($width - $size) / 2), (($height - $size) / 2)))
+    $dc.PushTransform((New-Object Windows.Media.ScaleTransform ($size / 256), ($size / 256)))
+    $dc.DrawDrawing($drawing)
+    $dc.Close()
+    $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap $width, $height, 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($visual)
+    $encoder = New-Object Windows.Media.Imaging.BmpBitmapEncoder
+    $opaque = New-Object Windows.Media.Imaging.FormatConvertedBitmap $bmp, ([Windows.Media.PixelFormats]::Bgr24), $null, 0
+    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($opaque))
+    $name = if ($width -lt 160) { "wizard-small-${width}x$height.bmp" } else { "wizard-${width}x$height.bmp" }
+    $stream = [IO.File]::Create((Join-Path $installerDir $name))
+    try { $encoder.Save($stream) } finally { $stream.Dispose() }
+}
+foreach ($scale in 1, 2) {
+    Save-Wizard $mark (164 * $scale) (314 * $scale) 0.72 $dict['Brand.BadgeBrush']
+    Save-Wizard $logo (55 * $scale) (58 * $scale) 0.9 ([Windows.Media.Brushes]::White)
+}
 
 # ICO container with PNG-compressed frames (supported since Windows Vista).
 $ms = New-Object IO.MemoryStream
