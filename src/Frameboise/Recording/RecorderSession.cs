@@ -1,9 +1,11 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 using Frameboise.Core;
+using Frameboise.Native;
 
 namespace Frameboise.Recording
 {
@@ -13,15 +15,25 @@ namespace Frameboise.Recording
     /// </summary>
     internal sealed class RecorderSession
     {
+        /// <summary>
+        /// Checks in a row without a byte written before an engine that was asked to end counts as stuck: a minute. It
+        /// normally takes 0.3 s, and its own longest wait is 3 s; a slow disk still writes now and then.
+        /// </summary>
+        private const int QuietChecks = 60;
+        private const int KillChecks = 5;
         private readonly Engine _engine;
         private readonly Dispatcher _dispatcher;
         private readonly object _gate = new object();
-        private Process _process;
+        private Process _process; // null before it starts and once it is gone
+        private volatile bool _created; // the engine has a file of its own
+        private volatile bool _closed; // and is done with it
+        private string _path;
         private bool _ended;
         private bool _stopping;
         private bool _discarding;
         private EngineEvent _error;
         private EngineEvent _progress;
+        private EngineEvent _started;
 
         public RecorderSession(Engine engine, Dispatcher dispatcher)
         {
@@ -44,8 +56,11 @@ namespace Frameboise.Recording
 
         public bool IsPaused { get; private set; }
 
+        internal int CheckMs { get; set; } = 1000;
+
         /// <summary>Starts the process off the UI thread: an antivirus may take its time to look at it.</summary>
-        public void Start(string arguments) => Task.Run(() =>
+        /// <param name="path">The file it will write, to find what is left if it dies.</param>
+        public void Start(string arguments, string path = null) => Task.Run(() =>
         {
             Machine.LogOnce();
             Diagnostics.Detail("Starting the engine: " + arguments);
@@ -67,7 +82,9 @@ namespace Frameboise.Recording
                 if (_stopping)
                 {
                     Write(_discarding ? "discard" : "stop"); // asked while it was starting
+                    _ = WatchAsync(path);
                 }
+                _path = path;
             }
             Task<string> errors = process.StandardError.ReadToEndAsync();
             string line;
@@ -80,16 +97,34 @@ namespace Frameboise.Recording
                 }
                 else
                 {
+                    _created |= message.Name == "started";
+                    _closed |= message.Name == "stopped" || message.Name == "discarded";
                     Post(() => Handle(message));
                 }
             }
             process.WaitForExit();
             int code = process.ExitCode;
             string details = errors.Result;
-            process.Dispose();
+            lock (_gate)
+            {
+                _process = null;
+                process.Dispose();
+            }
             // In hexadecimal, Windows' own codes can be looked up: 0xC0000005 is a crash, 0xC0000135 a missing DLL.
             string exit = $"Exit code {code} (0x{code:X8}). {details}".TrimEnd();
             Diagnostics.Detail("The engine ended. " + exit);
+            Gone(path, exit);
+        });
+
+        /// <summary>The engine will say nothing more. Reports the end, if it did not, with what is left of the file.</summary>
+        private void Gone(string path, string exit)
+        {
+            bool cut = _created && !_closed && path != null;
+            if (cut && _discarding)
+            {
+                Remove(path);
+            }
+            long bytes = cut && !_discarding ? PartialFile.PlayableBytes(path) : 0;
             Post(() =>
             {
                 bool lost = !_ended && _error == null && !_discarding;
@@ -97,9 +132,89 @@ namespace Frameboise.Recording
                 {
                     Diagnostics.Log?.Error($"The engine ended without finishing the recording; last report: {_progress?.Milliseconds ?? 0} ms, {_progress?.Frames ?? 0} frames. {exit}");
                 }
-                End(null, lost ? new EngineEvent { Name = "error", Code = "engine_lost", Message = exit } : _error);
+                EngineEvent left = bytes == 0 ? null : new EngineEvent
+                {
+                    Name = "stopped",
+                    Path = path,
+                    Bytes = bytes,
+                    Milliseconds = _progress?.Milliseconds ?? 0,
+                    Width = _started?.Width ?? 0,
+                    Height = _started?.Height ?? 0,
+                };
+                End(left, lost ? new EngineEvent { Name = "error", Code = "engine_lost", Message = exit } : _error);
             });
-        });
+        }
+
+        /// <summary>What the engine does itself when it is told to discard.</summary>
+        private static void Remove(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Diagnostics.Log?.Warn("Could not remove the discarded recording: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// From the request to end until the process is gone. As long as it writes, it may take all the time it needs;
+        /// one that does nothing at all is ended, so that the next recording can start.
+        /// </summary>
+        private async Task WatchAsync(string path)
+        {
+            try
+            {
+                ulong written = 0;
+                for (int quiet = 0; quiet < QuietChecks; quiet++)
+                {
+                    await Task.Delay(CheckMs).ConfigureAwait(false);
+                    lock (_gate)
+                    {
+                        if (_process == null)
+                        {
+                            return;
+                        }
+                        if (NativeMethods.GetProcessIoCounters(_process.Handle, out NativeMethods.IO_COUNTERS io) && io.WriteTransferCount != written)
+                        {
+                            written = io.WriteTransferCount;
+                            quiet = 0;
+                        }
+                    }
+                }
+                Diagnostics.Log?.Error($"The engine does not end and wrote nothing in the last {QuietChecks * CheckMs / 1000} s: ending it");
+                Kill();
+                await Task.Delay(KillChecks * CheckMs).ConfigureAwait(false);
+                lock (_gate)
+                {
+                    if (_process == null)
+                    {
+                        return; // reported by the reader
+                    }
+                }
+                Gone(path, "Windows could not end it.");
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.Log?.Error("Watching the engine", ex);
+            }
+        }
+
+        private void Kill()
+        {
+            lock (_gate)
+            {
+                try
+                {
+                    _process?.Kill();
+                }
+                catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+                {
+                    Diagnostics.Detail("Ending the engine: " + ex.Message); // on its way out already
+                }
+            }
+        }
 
         public void Stop() => Finish(discard: false);
 
@@ -124,7 +239,10 @@ namespace Frameboise.Recording
             }
             try
             {
-                process?.WaitForExit(milliseconds);
+                if (process?.WaitForExit(milliseconds) == false && _closed)
+                {
+                    Kill(); // the file is complete; only the process is left, and it holds the module's folder
+                }
             }
             catch (InvalidOperationException)
             {
@@ -143,6 +261,10 @@ namespace Frameboise.Recording
                 _stopping = true;
                 _discarding = discard;
                 Write(discard ? "discard" : "stop");
+                if (_process != null)
+                {
+                    _ = WatchAsync(_path);
+                }
             }
         }
 
@@ -165,6 +287,7 @@ namespace Frameboise.Recording
             switch (message.Name)
             {
                 case "started":
+                    _started = message;
                     Diagnostics.Log?.Info($"Recording {message.Width}x{message.Height} with {message.Encoder} (hardware: {message.Hardware})");
                     Started?.Invoke(message);
                     break;

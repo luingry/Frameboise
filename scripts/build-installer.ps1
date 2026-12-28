@@ -32,7 +32,7 @@ function Find-Iscc {
 $iscc = Find-Iscc
 if (-not $iscc) {
     if (-not $env:CI) { throw 'Inno Setup 6 is needed to build the installer (https://jrsoftware.org/isdl.php).' }
-    choco install innosetup --no-progress -y
+    choco install innosetup --version=6.7.1 --no-progress -y
     if ($LASTEXITCODE -ne 0) { throw 'Could not install Inno Setup.' }
     $iscc = Find-Iscc
     if (-not $iscc) { throw 'ISCC.exe was not found after installing Inno Setup.' }

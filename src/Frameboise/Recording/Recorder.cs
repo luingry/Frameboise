@@ -157,7 +157,7 @@ namespace Frameboise.Recording
             }
             if (!_finished)
             {
-                _session.Start(request.Arguments(_settings));
+                _session.Start(request.Arguments(_settings), request.Path);
             }
         }
 

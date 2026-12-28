@@ -115,7 +115,8 @@ namespace Frameboise.Tests
             }
             string log = File.ReadAllText(Path.Combine(home, "frameboise.log"));
             Check(log.Contains("Exit") && !log.Contains("ERROR"), log);
-            Check(File.Exists(Path.Combine(home, "settings.json")) && File.Exists(Path.Combine(home, "data", "frameboise", "settings.json")), "settings of the app and of the module");
+            Check(File.Exists(Path.Combine(home, "settings.json")), "settings of the app");
+            Check(!File.Exists(Path.Combine(home, "data", "frameboise", "settings.json")), "none of the module, where nothing was changed");
         }
 
         private static void AtSignIn()

@@ -27,6 +27,11 @@ namespace Frameboise.Tests
             ["Engine: records a GIF from a test pattern"] = () => Record(CaptureKind.Gif, ".gif"),
             ["Engine: pause, resume and discard leave nothing behind"] = Discard,
             ["Recording: the log tells how one went, also when it cannot start"] = Traces,
+            ["Recording: an engine that is stuck is ended, one that still writes is not"] = Stuck,
+            ["Recording: an engine that dies leaves its file, and the message says so"] = Dies,
+            ["Recording: a file with no picture in it is not offered"] = Unplayable,
+            ["Engine: killed while recording, the MP4 and the GIF still play"] = Killed,
+            ["Engine: a probe without an answer ends, also with the module"] = Probe,
         };
 
         private static MonitorInfo Monitor(int number, PixelRect bounds) =>
@@ -230,7 +235,7 @@ namespace Frameboise.Tests
                 Play(Installed(), request.Arguments(new FrameboiseSettings { SystemSound = false }) + " --source synthetic", session => session.Progress += e => session.Stop());
                 Play(new Engine(Path.Combine(Root, "nowhere")), "record", session => { });
                 // The recording is over before its process is.
-                System.Threading.SpinWait.SpinUntil(() => File.Exists(log.Path) && File.ReadAllText(log.Path).Contains("The engine ended"), 5000);
+                System.Threading.SpinWait.SpinUntil(() => ReadLog(log.Path).Contains("The engine ended"), 5000);
             }
             finally
             {
@@ -242,6 +247,170 @@ namespace Frameboise.Tests
             {
                 Check(text.Contains(part), "missing: " + part + "\n" + text);
             }
+        }
+
+        /// <summary>While it is being written, without keeping the writer out.</summary>
+        private static string ReadLog(string path)
+        {
+            System.Threading.Thread.Sleep(50);
+            try
+            {
+                using (var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+                {
+                    return reader.ReadToEnd();
+                }
+            }
+            catch (IOException)
+            {
+                return string.Empty;
+            }
+        }
+
+        private static void Stuck()
+        {
+            string folder = EngineStandIn.Install("stuck");
+            Outcome Run(string how, string name, Action<RecorderSession> end) => Play(new Engine(folder), Arguments(Path.Combine(folder, name), how), session =>
+            {
+                session.CheckMs = 20;
+                session.Progress += e => end(session);
+            }, Path.Combine(folder, name));
+
+            Outcome slow = Run("slow", "slow.mp4", s => s.Stop());
+            Check(slow.Error == null && slow.Stopped != null, "left alone while it writes: " + slow.Error?.Message);
+            Outcome stuck = Run("stuck", "stuck.mp4", s => s.Stop());
+            Check(stuck.Error?.Code == "engine_lost" && stuck.Stopped?.Path == Path.Combine(folder, "stuck.mp4"), "ended, with its file: " + stuck.Error?.Code);
+            Check(stuck.Stopped.Bytes == 64 && stuck.Stopped.Milliseconds == 4000 && stuck.Stopped.Width == 320, "what is known of it");
+            Outcome discarded = Run("stuck", "gone.mp4", s => s.Discard());
+            Check(discarded.Error == null && discarded.Stopped == null && !File.Exists(Path.Combine(folder, "gone.mp4")), "discarded all the same");
+            Free(folder);
+        }
+
+        private static string Arguments(string path, string how) =>
+            new RecordRequest { Kind = CaptureKind.Video, Monitor = Main, Area = new PixelRect(0, 0, 320, 240), Path = path }.Arguments(new FrameboiseSettings()) + " --source " + how;
+
+        /// <summary>Nothing runs from there any more.</summary>
+        private static void Free(string folder)
+        {
+            string file = Path.Combine(folder, EngineStandIn.Name);
+            Check(System.Threading.SpinWait.SpinUntil(() =>
+            {
+                try
+                {
+                    File.Delete(file);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    System.Threading.Thread.Sleep(50);
+                    return false;
+                }
+            }, 5000), "the engine's file is still in use");
+        }
+
+        private static void Dies()
+        {
+            string folder = EngineStandIn.Install("dies");
+            var recorder = new Recorder(new Engine(folder), new FrameboiseSettings { SaveFolder = folder }, CaptureKind.Video, Main, new PixelRect(0, 0, 320, 240), quiet: true);
+            var frame = new DispatcherFrame();
+            EngineEvent file = null;
+            string note = null;
+            recorder.Finished += (f, n) =>
+            {
+                file = f;
+                note = n;
+                frame.Continue = false;
+            };
+            var limit = new DispatcherTimer(TimeSpan.FromSeconds(25), DispatcherPriority.Normal, (s, e) => frame.Continue = false, Dispatcher.CurrentDispatcher);
+            System.Threading.SynchronizationContext before = System.Threading.SynchronizationContext.Current;
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+            try
+            {
+                recorder.Start();
+                Dispatcher.PushFrame(frame);
+            }
+            finally
+            {
+                System.Threading.SynchronizationContext.SetSynchronizationContext(before);
+                limit.Stop();
+            }
+            Equal(Directory.GetFiles(folder, "*.mp4").Single(), file?.Path, "the file for the card");
+            Equal(Strings.Get("Error.Cut"), note, "message");
+        }
+
+        private static void Unplayable()
+        {
+            string path = Path.Combine(Root, "header.mp4");
+            byte[] Box(string name, int size) => new byte[] { 0, 0, 0, (byte)size }.Concat(System.Text.Encoding.ASCII.GetBytes(name)).Concat(new byte[size - 8]).ToArray();
+            void Is(bool playable, string what, params byte[][] boxes)
+            {
+                File.WriteAllBytes(path, boxes.SelectMany(b => b).ToArray());
+                Equal(playable ? new FileInfo(path).Length : 0, PartialFile.PlayableBytes(path), what);
+            }
+            Is(false, "empty");
+            Is(false, "only the header", Box("ftyp", 24), Box("free", 16), Box("moov", 64));
+            Is(false, "half a fragment", Box("ftyp", 24), Box("moov", 64), Box("moof", 32), Box("mdat", 90).Take(60).ToArray());
+            Is(true, "one fragment", Box("ftyp", 24), Box("moov", 64), Box("moof", 32), Box("mdat", 90));
+            Is(true, "complete", Box("ftyp", 24), new byte[] { 0, 0, 0, 1 }.Concat(Box("mdat", 40).Skip(4).Take(4)).Concat(new byte[] { 0, 0, 0, 0, 0, 0, 0, 40 }).Concat(new byte[24]).ToArray(), Box("moov", 64));
+            Equal(0L, PartialFile.PlayableBytes(Path.Combine(Root, "missing.mp4")), "missing");
+        }
+
+        private static void Killed()
+        {
+            foreach (CaptureKind kind in new[] { CaptureKind.Gif, CaptureKind.Video })
+            {
+                string path = Path.Combine(Root, kind == CaptureKind.Gif ? "killed.gif" : "killed.mp4");
+                var request = new RecordRequest { Kind = kind, Monitor = Main, Area = new PixelRect(0, 0, 320, 240), Path = path };
+                Engine engine = Installed();
+                Outcome outcome = Play(engine, request.Arguments(new FrameboiseSettings { SystemSound = false }) + " --source synthetic", session => session.Progress += e =>
+                {
+                    if (e.Milliseconds >= 4500)
+                    {
+                        // Only the one of this test: the installed module may be recording.
+                        foreach (System.Diagnostics.Process process in System.Diagnostics.Process.GetProcessesByName("frameboise-engine").Where(p => IsFrom(p, engine.Executable)))
+                        {
+                            process.Kill();
+                        }
+                    }
+                }, path);
+                if (kind == CaptureKind.Video && NoVideoHere(outcome))
+                {
+                    return;
+                }
+                Check(outcome.Error?.Code == "engine_lost", "code: " + outcome.Error?.Code + " " + outcome.Error?.Message);
+                Check(outcome.Stopped?.Path == path && outcome.Stopped.Bytes == new FileInfo(path).Length, "what is left of the " + kind);
+                if (kind == CaptureKind.Gif)
+                {
+                    using (FileStream stream = File.OpenRead(path))
+                    {
+                        Check(System.Windows.Media.Imaging.BitmapDecoder.Create(stream, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames.Count > 1, "images in the GIF");
+                    }
+                }
+            }
+        }
+
+        private static bool IsFrom(System.Diagnostics.Process process, string executable)
+        {
+            try
+            {
+                return string.Equals(process.MainModule.FileName, executable, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+            {
+                return false; // somebody else's, or gone
+            }
+        }
+
+        private static void Probe()
+        {
+            string folder = EngineStandIn.Install("probe");
+            var engine = new Engine(folder) { ProbeTimeoutMs = 500 };
+            Check(engine.CapabilitiesAsync().Wait(10000) && engine.CapabilitiesAsync().Wait(10000), "gives up");
+            engine.ProbeTimeoutMs = 30000;
+            System.Threading.Tasks.Task<EngineEvent> last = engine.CapabilitiesAsync();
+            Check(!last.Wait(1500), "asked again");
+            engine.Dispose();
+            Check(last.Wait(5000) && last.Result == null, "ends with the module");
+            Free(folder);
         }
 
         private static void Discard()
@@ -291,7 +460,7 @@ namespace Frameboise.Tests
             public EngineEvent Error;
         }
 
-        private static Outcome Play(Engine engine, string arguments, Action<RecorderSession> prepare)
+        private static Outcome Play(Engine engine, string arguments, Action<RecorderSession> prepare, string path = null)
         {
             var frame = new DispatcherFrame();
             var outcome = new Outcome();
@@ -306,7 +475,7 @@ namespace Frameboise.Tests
                 frame.Continue = false;
             };
             var limit = new DispatcherTimer(TimeSpan.FromSeconds(25), DispatcherPriority.Normal, (s, e) => frame.Continue = false, Dispatcher.CurrentDispatcher);
-            session.Start(arguments);
+            session.Start(arguments, path);
             Dispatcher.PushFrame(frame);
             limit.Stop();
             if (ended == 0)

@@ -92,6 +92,7 @@ namespace Frameboise.Recording
                 Filter = extension.TrimStart('.').ToUpperInvariant() + "|*" + extension,
                 DefaultExt = extension,
                 AddExtension = true,
+                RestoreDirectory = true, // the host's current folder is not ours to change
             };
             if (dialog.ShowDialog(_window) != true)
             {
@@ -135,6 +136,9 @@ namespace Frameboise.Recording
 
     internal static class Launcher
     {
+        /// <summary>Programs are always started by their full path.</summary>
+        internal static string Explorer => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+
         /// <summary>Opens a file, a folder or a settings page with whatever Windows uses for it.</summary>
         public static void Open(string target) => Task.Run(() =>
         {
@@ -158,7 +162,7 @@ namespace Frameboise.Recording
             }
             try
             {
-                Process.Start("explorer.exe", "/select,\"" + path + "\"")?.Dispose();
+                Process.Start(Explorer, "/select,\"" + path + "\"")?.Dispose();
             }
             catch (Exception ex) when (ex is Win32Exception || ex is FileNotFoundException)
             {
