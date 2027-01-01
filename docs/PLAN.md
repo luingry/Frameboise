@@ -60,7 +60,7 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R30. (2026-12-26) The pencil smooths strongly: no staircase, no tremor, no ripples along the line.
 - R31. (2026-12-26) A rectangle has a corner radius.
 - R32. (2026-12-26) A step's tip begins as wide as its circle.
-- R33. (2026-12-26) A right click with the editor open closes it and discards the capture, without asking.
+- R33. (2026-12-26) A right click with the editor open closes it and discards the capture, without asking. *Changed on 2027-01-01 by R45.*
 - R34. (2026-12-26) A new capture slides from where it was taken to the center of its screen, in about 400 ms.
 - R35. (2026-12-26) High quality video keeps thin details sharp, with no visible noise.
 - R36. (2026-12-27) Several screenshots can be open at once: a new capture does not close the previous one.
@@ -71,6 +71,8 @@ Phases 0 to 4 already make a useful screenshot tool. Each phase ends with someth
 - R41. (2026-12-28) It also works without SwissTechKnife, and each GitHub release has an `.exe` for that.
 - R42. (2026-12-28) A silent log that tells what went wrong on another PC, above all with video.
 - R43. (2026-12-28) The image only grows when an annotation was placed outside, not when one touches the border.
+- R44. (2027-01-01) A line tool, with color, thickness and style.
+- R45. (2027-01-01) A right click on the image asks whether to discard it.
 - R14. Every element can be clicked, then moved, resized or edited, like a Photoshop layer.
 
 **Recording**
@@ -229,7 +231,7 @@ The screen is frozen, so results belong to the moment of the grab. UIA wakes acc
 
 **Several at once (R36).** A new capture leaves the open ones as they are, edits included. They leave the screen from the shortcut until the area is chosen, or until a scrolling screenshot or a recording ends (`CaptureController.StepAsideAsync`): pinned at the center, they would cover what comes next. So they never show in a capture. A new one stops 32 px down and to the right of any other with the same center (`EditorCanvas.Cascade`), when there is room. A window that takes the mouse everywhere, as with a tool active, gives it up over another capture (`EditorWindow.OnMessage`). On closing, each one saves only the tool options changed in it.
 
-**Discarding (R33).** A right click anywhere in the editor, its controls and the open question included, closes it with no question and nothing copied. It acts on release, and only if the button was also pressed there: closing on the press would send the release to the application below, which would open its menu. During a drag with another button it is ignored.
+**Discarding (R45).** A right click anywhere in the editor, its controls included, asks whether to discard the capture, changed or not: discard, keep editing, or copy and close. With a question already open it does nothing, so a double click is never the answer. It acts on release, and only if the button was also pressed there: the release of a right click that canceled something else is not a decision. During a drag with another button it is ignored.
 
 **State.** `EditorState` is immutable: base image, crop rectangle, ordered list of elements. An edit creates a new state; undo and redo are a stack of states. The base image is never modified, so every edit stays reversible, crop and blur included.
 
@@ -245,6 +247,7 @@ The keys are defaults (R40). A tool may take the key of a fixed command, such as
 | Pencil | P | Color, thickness | Thickness (1 to 40 px) |
 | Rectangle | R | Outline style, thickness, corner radius (0 to 100 px), color, background or none | Thickness (1 to 40 px) |
 | Ellipse | E | Same as rectangle, without the radius; Shift locks a circle | Thickness (1 to 40 px) |
+| Line | L | Style (solid, dashed, dotted), color, thickness; Shift snaps to steps of 15° | Thickness (1 to 40 px) |
 | Arrow | A | Style (Frameboise, classic, dashed, dotted), color, thickness | Thickness (2 to 40 px) |
 | Step | S | Color, size, next number | Circle (20 to 120 px) |
 | Text | T | Family, size, bold, italic, underline, strikethrough, color | Size (8 to 200) |
@@ -262,7 +265,7 @@ The keys are defaults (R40). A tool may take the key of a fixed command, such as
 - A drag that starts on the selected element moves it; anywhere else it draws.
 - Only a click on empty space creates a step or a text.
 - Selected: eight handles; Shift keeps the ratio, Alt resizes from the center, arrow keys nudge 1 px (Shift, 10 px).
-- Arrows and step tips show their end points instead of a box. The arrow also has a middle handle for its curve.
+- Lines, arrows and step tips show their end points instead of a box. The arrow also has a middle handle for its curve.
 - Text resizes its font size from the corners. Double click edits it.
 - With an element selected, toolbar options and the wheel change that element.
 - Delete removes; Ctrl + D duplicates; Ctrl + `[` and `]` change the order.

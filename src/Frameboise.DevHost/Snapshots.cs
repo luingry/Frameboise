@@ -115,6 +115,13 @@ namespace Frameboise.DevHost
                 Save(view, "editor-2-color", 1);
                 view.HandleKey(Key.Escape, ModifierKeys.None, '\0');
 
+                controller.SetTool(ToolKind.Line);
+                controller.ChangeStyle(s => s.WithLine(LineStyle.Dashed).WithColor("#FF2F80ED"));
+                Drag(controller, new Point(330, 560) + Window, new Point(690, 500) + Window);
+                Pump(400);
+                Save(view, "editor-17-line", 1);
+                controller.Undo();
+
                 controller.SetTool(ToolKind.Text);
                 Pump(400);
                 Save(view, "editor-3-text-tool", 1);
@@ -137,6 +144,9 @@ namespace Frameboise.DevHost
                 view.AskBeforeClosing();
                 Pump(500);
                 Save(view, "editor-7-question", 1);
+                view.AskBeforeDiscarding();
+                Pump(500);
+                Save(view, "editor-18-discard", 1);
             }
 
             var places = new Dictionary<string, PixelRect>
@@ -313,6 +323,13 @@ namespace Frameboise.DevHost
                 Add(new ShapeElement(ToolKind.Rectangle, new Rect(x, 490, 200, 90), box.WithSize(4)));
                 Add(new ShapeElement(ToolKind.Ellipse, new Rect(x, 600, 200, 90), box.WithSize(8).WithColor("#FF2F80ED").WithFill("#402F80ED")));
                 Add(new ShapeElement(ToolKind.Rectangle, new Rect(x, 712, 200, 60), box.WithSize(16).WithColor("#FF34C759")));
+            }
+            foreach (LineStyle style in Enum.GetValues(typeof(LineStyle)))
+            {
+                ToolStyle line = ToolStyle.DefaultFor(ToolKind.Line).WithLine(style);
+                double y = 612 + (int)style * 50;
+                Add(new LineElement(new Point(815, y), new Point(1000, y - 20), line.WithSize(3)));
+                Add(new LineElement(new Point(815, y + 20), new Point(1000, y), line.WithSize(10).WithColor("#FF2F80ED")));
             }
             Add(new ShapeElement(ToolKind.Rectangle, new Rect(810, 490, 200, 90), ToolStyle.DefaultFor(ToolKind.Rectangle).WithColor(null).WithFill("#FFFFCC00")));
             double[] radii = { 8, 24, 100 };

@@ -33,7 +33,7 @@ namespace Frameboise.Core
 
         public static Shortcut None => new Shortcut();
 
-        public static Shortcut DefaultFor(ToolKind tool) => new Shortcut { Key = "VPREASTBC"[(int)tool] };
+        public static Shortcut DefaultFor(ToolKind tool) => new Shortcut { Key = "VPREASTBCL"[(int)tool] };
 
         /// <summary>What is being pressed.</summary>
         public static Shortcut Of(InputKey key, ModifierKeys held) => new Shortcut

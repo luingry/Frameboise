@@ -10,7 +10,7 @@ namespace Frameboise.Core
     {
         /// <summary>In the order they are shown.</summary>
         public static readonly IReadOnlyList<ShortcutSlot> All = CaptureKinds.All.Select(k => new ShortcutSlot(k, null))
-            .Concat(Enum.GetValues(typeof(ToolKind)).Cast<ToolKind>().Select(t => new ShortcutSlot(null, t))).ToList();
+            .Concat(ToolKinds.All.Select(t => new ShortcutSlot(null, t))).ToList();
 
         private ShortcutSlot(CaptureKind? capture, ToolKind? tool)
         {

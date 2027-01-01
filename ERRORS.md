@@ -1,5 +1,11 @@
 # Errors and solutions
 
+## 2027-01-01: `Module: idle...` fails with "the engine is running"
+
+- **Symptom:** only when groups of tests run at the same time, in more than one process.
+- **Cause:** the test looks for any engine process on the PC, and the recording tests of the other group had one.
+- **Fix:** none needed in the code. Run `Windows: editor` apart from the `Engine:` and `Recording:` tests.
+
 ## 2026-12-28: "Finishing…" for good, and no new recording can start
 
 - **Symptom:** found while reading the code, reproduced with an engine that does not answer. The shortcut only asked the same engine to stop again.

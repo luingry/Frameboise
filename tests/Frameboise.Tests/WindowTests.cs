@@ -333,27 +333,35 @@ namespace Frameboise.Tests
                 WaitFor(() => !editor.IsVisible, "copying closes it");
                 Check(Clipboard.ContainsImage(), "with the image copied");
 
-                // A right click discards, edits and open question included.
-                foreach (bool asking in new[] { false, true })
+                // A right click asks before discarding, with or without edits.
+                foreach (bool edited in new[] { false, true })
                 {
                     Clipboard.Clear();
                     editor = OpenEditor(settings, owner);
                     view = (EditorView)editor.Content;
-                    view.Controller.SetTool(ToolKind.Rectangle);
-                    view.Controller.PointerDown(new Point(40, 40), ModifierKeys.None, 6, 4);
-                    view.Controller.PointerMove(new Point(200, 120), ModifierKeys.None, 3);
-                    view.Controller.PointerUp();
-                    if (asking)
+                    if (edited)
                     {
-                        editor.Close();
-                        Check(view.IsQuestionOpen, "the question is open");
+                        view.Controller.SetTool(ToolKind.Rectangle);
+                        view.Controller.PointerDown(new Point(40, 40), ModifierKeys.None, 6, 4);
+                        view.Controller.PointerMove(new Point(200, 120), ModifierKeys.None, 3);
+                        view.Controller.PointerUp();
                     }
                     RightButton(view.Surface.Canvas, Mouse.PreviewMouseUpEvent);
-                    Check(editor.IsVisible, "a release that began elsewhere, as in the picker, does nothing");
+                    Check(editor.IsVisible && !view.IsQuestionOpen, "a release that began elsewhere, as in the picker, does nothing");
                     RightButton(view.Surface.Canvas, Mouse.PreviewMouseDownEvent);
-                    Check(editor.IsVisible, "the press alone does not close: the release would reach what is below");
+                    Check(!view.IsQuestionOpen, "nor does the press alone");
                     RightButton(view.Surface.Canvas, Mouse.PreviewMouseUpEvent);
-                    Check(!editor.IsVisible, "a right click closes without asking");
+                    Check(editor.IsVisible && view.IsQuestionOpen && view.QuestionTitle.Text == Strings.Get("Discard.Title"), "a right click asks");
+                    Press(editor, Key.Escape);
+                    WaitFor(() => !view.IsQuestionOpen, "Esc keeps the capture");
+                    for (int i = 0; i < 2; i++)
+                    {
+                        RightButton(view.Surface.Canvas, Mouse.PreviewMouseDownEvent);
+                        RightButton(view.Surface.Canvas, Mouse.PreviewMouseUpEvent);
+                    }
+                    Check(editor.IsVisible && view.IsQuestionOpen, "a second right click is not an answer");
+                    view.CloseDiscard.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Check(!editor.IsVisible, "Discard closes it");
                     Check(!Clipboard.ContainsImage(), "and copies nothing");
                 }
             }

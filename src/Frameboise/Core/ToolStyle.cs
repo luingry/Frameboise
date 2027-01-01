@@ -16,6 +16,17 @@ namespace Frameboise.Core
         Text = 6,
         Blur = 7,
         Crop = 8,
+        Line = 9,
+    }
+
+    public static class ToolKinds
+    {
+        /// <summary>In the order they are shown. Their numbers are for the settings file, where new ones go last.</summary>
+        public static readonly ToolKind[] All =
+        {
+            ToolKind.Select, ToolKind.Pencil, ToolKind.Rectangle, ToolKind.Ellipse, ToolKind.Line,
+            ToolKind.Arrow, ToolKind.Step, ToolKind.Text, ToolKind.Blur, ToolKind.Crop,
+        };
     }
 
     public enum LineStyle

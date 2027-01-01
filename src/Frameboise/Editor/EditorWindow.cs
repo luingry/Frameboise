@@ -250,8 +250,8 @@ namespace Frameboise.Editor
         }
 
         /// <summary>
-        /// A right click anywhere discards the capture, edits included and without asking. On release: closing on the
-        /// press would leave the release to the application below, which would open its menu.
+        /// A right click anywhere asks whether to discard the capture, changed or not. With the question already open it
+        /// does nothing: a second click by accident must not be the answer.
         /// </summary>
         protected override void OnPreviewMouseRightButtonUp(MouseButtonEventArgs e)
         {
@@ -259,9 +259,10 @@ namespace Frameboise.Editor
             _rightDown = false;
             e.Handled = true;
             base.OnPreviewMouseRightButtonUp(e);
-            if (click)
+            if (click && !_view.IsQuestionOpen)
             {
-                CloseNow();
+                _view.Surface.CommitText();
+                _view.AskBeforeDiscarding();
             }
         }
 

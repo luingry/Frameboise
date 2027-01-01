@@ -1,6 +1,6 @@
 {
   "id": "frameboise",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "entryAssembly": "Frameboise.Module.dll",
   "entryType": "Frameboise.FrameboiseModule",
   "sdkVersion": 1,
@@ -8,6 +8,13 @@
   "settings": true,
   "loadMode": "memory",
   "releaseNotes": [
+    {
+      "version": "0.9.0",
+      "notes": [
+        "New Line tool (L): a straight line, solid, dashed or dotted, in any color and thickness. Shift snaps its angle.",
+        "Right-clicking an open screenshot now asks before discarding it."
+      ]
+    },
     {
       "version": "0.8.3",
       "notes": [

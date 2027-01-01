@@ -104,8 +104,8 @@
         <Grid x:Name="QuestionHome">
             <Border x:Name="QuestionCard" Style="{StaticResource Fb.Card}" Padding="24" CornerRadius="{StaticResource Radius.Xl}" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
-                    <TextBlock Text="{fb:Loc Close.Title}" Style="{StaticResource Text.Title}" TextWrapping="Wrap" />
-                    <TextBlock Text="{fb:Loc Close.Text}" Style="{StaticResource Text.Paragraph}" Margin="0,8,0,20" />
+                    <TextBlock x:Name="QuestionTitle" Style="{StaticResource Text.Title}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="QuestionText" Style="{StaticResource Text.Paragraph}" Margin="0,8,0,20" />
                     <Grid>
                         <Button x:Name="CloseDiscard" Style="{StaticResource Button.Danger}" Content="{fb:Loc Close.Discard}" HorizontalAlignment="Left" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

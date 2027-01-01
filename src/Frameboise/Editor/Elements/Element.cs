@@ -17,10 +17,10 @@ namespace Frameboise.Editor.Elements
         BottomLeft,
         Left,
 
-        /// <summary>Tail of an arrow.</summary>
+        /// <summary>Tail of an arrow, or one end of a line.</summary>
         Start,
 
-        /// <summary>Tip of an arrow.</summary>
+        /// <summary>Tip of an arrow, or the other end of a line.</summary>
         End,
 
         /// <summary>How much an arrow bends.</summary>
@@ -206,16 +206,17 @@ namespace Frameboise.Editor.Elements
         private static double AtLeastOne(double size) => Math.Abs(size) >= 1 ? size : size < 0 ? -1 : 1;
     }
 
-    /// <summary>Pens for outlines and shafts.</summary>
+    /// <summary>Pens for outlines, lines and shafts.</summary>
     internal static class Outline
     {
         /// <param name="length">
         /// Length of the path: the gaps stretch a little so a whole number of dashes fits and a closed outline has
         /// no broken dash where it meets itself.
         /// </param>
-        public static Pen Pen(Brush brush, double thickness, LineStyle line, double length, bool closed)
+        /// <param name="ends">How a solid one ends; the others end as their dashes do.</param>
+        public static Pen Pen(Brush brush, double thickness, LineStyle line, double length, bool closed, PenLineCap ends = PenLineCap.Flat)
         {
-            var pen = new Pen(brush, thickness) { LineJoin = PenLineJoin.Miter };
+            var pen = new Pen(brush, thickness) { LineJoin = PenLineJoin.Miter, StartLineCap = ends, EndLineCap = ends };
             if (line != LineStyle.Solid && length > 0)
             {
                 bool dotted = line == LineStyle.Dotted;
@@ -225,10 +226,7 @@ namespace Frameboise.Editor.Elements
                 double fitted = Math.Max(dash + (dotted ? 1.4 : 0.8), closed ? units / count : (units - dash) / count);
                 pen.DashStyle = new DashStyle(new[] { dash, fitted - dash }, 0);
                 pen.DashCap = dotted ? PenLineCap.Round : PenLineCap.Flat;
-                if (dotted)
-                {
-                    pen.StartLineCap = pen.EndLineCap = PenLineCap.Round;
-                }
+                pen.StartLineCap = pen.EndLineCap = pen.DashCap;
             }
             pen.Freeze();
             return pen;

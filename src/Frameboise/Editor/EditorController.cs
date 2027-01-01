@@ -416,6 +416,8 @@ namespace Frameboise.Editor
                         _stroke.Add(p);
                     }
                     return StrokeElement.Smooth(_stroke, _unit, style, id);
+                case ToolKind.Line:
+                    return new LineElement(from, shift ? ArrowElement.Snap(from, p) : p, style, id);
                 case ToolKind.Arrow:
                     Point end = shift ? ArrowElement.Snap(from, p) : p;
                     var arrow = new ArrowElement(from, end, ArrowElement.BowFor(style.Arrow, from, end), style, id);

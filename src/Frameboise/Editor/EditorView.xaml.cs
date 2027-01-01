@@ -95,7 +95,7 @@ namespace Frameboise.Editor
 
         public event Action CloseRequested;
 
-        /// <summary>The answer to the unsaved changes question: copy first, or discard.</summary>
+        /// <summary>The answer to the question before closing: copy first, or discard.</summary>
         public event Action<bool> CloseAnswered;
 
         public IReadOnlyList<string> RecentColors => _recent;
@@ -223,8 +223,16 @@ namespace Frameboise.Editor
             ArrangeHome();
         }
 
-        public void AskBeforeClosing()
+        /// <summary>Closing would lose changes.</summary>
+        public void AskBeforeClosing() => Ask("Close.Title", "Close.Text");
+
+        /// <summary>A right click: changed or not, the picture goes away.</summary>
+        public void AskBeforeDiscarding() => Ask("Discard.Title", "Discard.Text");
+
+        private void Ask(string title, string text)
         {
+            QuestionTitle.Text = Strings.Get(title);
+            QuestionText.Text = Strings.Get(text);
             CloseColors();
             Question.Visibility = Visibility.Visible;
             Question.Opacity = 0;
@@ -335,7 +343,7 @@ namespace Frameboise.Editor
 
         private void BuildButtons()
         {
-            foreach (ToolKind tool in Enum.GetValues(typeof(ToolKind)))
+            foreach (ToolKind tool in ToolKinds.All)
             {
                 ToolKind kind = tool;
                 _toolButtons[kind] = Segment(Tools, "FbTools", "Icon." + kind, Strings.Get("Tool." + kind), () =>
@@ -477,7 +485,7 @@ namespace Frameboise.Editor
             bool colored = kind != ToolKind.Select && kind != ToolKind.Crop && kind != ToolKind.Blur;
             Show(ColorGroup, colored);
             Show(FillButton, shape);
-            Show(LineGroup, shape);
+            Show(LineGroup, shape || kind == ToolKind.Line);
             Show(ArrowGroup, kind == ToolKind.Arrow);
             Show(FontGroup, kind == ToolKind.Text);
             Show(SizeGroup, ToolStyle.HasSize(kind));

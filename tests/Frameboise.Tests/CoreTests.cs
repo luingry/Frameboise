@@ -189,7 +189,7 @@ namespace Frameboise.Tests
             {
                 Check(slot.Accepts(slot.Default) && slot.Rivals(settings, slot.Default).Count == 0, slot.Name + ": its default is free");
             }
-            Equal("V P R E A S T B C", string.Join(" ", settings.ToolShortcuts.Select(s => s.ToString())), "the keys tools always had");
+            Equal("V P R E A S T B C L", string.Join(" ", settings.ToolShortcuts.Select(s => s.ToString())), "the keys tools always had");
 
             var b = new Shortcut { Key = 'B' };
             Equal("Blur", Tool(ToolKind.Pencil).Rivals(settings, b).Single(), "another tool");
@@ -218,7 +218,10 @@ namespace Frameboise.Tests
             Equal(string.Join("/", settings.ToolShortcuts.Select(s => s.ToString())), string.Join("/", read.ToolShortcuts.Select(s => s.ToString())), "round trip");
             Equal("V", SettingsStore.Deserialize("{}").ShortcutOf(ToolKind.Select).ToString(), "settings from before");
             read = SettingsStore.Deserialize("{\"ToolShortcuts\":[{\"Key\":80},null,{\"Key\":16}]}");
-            Equal("P//R/E/A/S/T/B/C", string.Join("/", read.ToolShortcuts.Select(s => s.ToString())), "repaired, with no key twice");
+            Equal("P//R/E/A/S/T/B/C/L", string.Join("/", read.ToolShortcuts.Select(s => s.ToString())), "repaired, with no key twice");
+            read = SettingsStore.Deserialize("{\"ToolShortcuts\":[{\"Key\":86},{\"Key\":76}]}");
+            Check(read.ShortcutOf(ToolKind.Pencil).ToString() == "L" && read.ShortcutOf(ToolKind.Line).IsEmpty, "a new tool does not take a key already in use");
+            Check(ToolKinds.All.OrderBy(t => t).SequenceEqual(Enum.GetValues(typeof(ToolKind)).Cast<ToolKind>()), "every tool is shown, once");
         }
 
         private static void SettingsStoreWorks()

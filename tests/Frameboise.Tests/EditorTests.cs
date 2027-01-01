@@ -37,6 +37,7 @@ namespace Frameboise.Tests
             ["Editor: the controls float above, below or over the area, always on its monitor"] = Controls,
             ["Editor: Shift and Alt constrain shapes"] = Constraints,
             ["Elements: arrows have no gap at any bend"] = Arrows,
+            ["Elements: a line in each style, by its ends"] = Lines,
             ["Elements: handles move what they say"] = Handles,
             ["Elements: the pencil loses the tremor and keeps the shape"] = Pencil,
             ["Elements: rounded rectangles, and tips as wide as their step"] = Outlines,
@@ -448,7 +449,7 @@ namespace Frameboise.Tests
                 c.ChangeStyle(s => s.WithSize(size));
                 return c;
             }
-            foreach (ToolKind tool in new[] { ToolKind.Pencil, ToolKind.Rectangle, ToolKind.Ellipse, ToolKind.Arrow, ToolKind.Step })
+            foreach (ToolKind tool in new[] { ToolKind.Pencil, ToolKind.Rectangle, ToolKind.Ellipse, ToolKind.Line, ToolKind.Arrow, ToolKind.Step })
             {
                 double normal = ToolStyle.DefaultFor(tool).Size;
                 foreach (double size in new[] { normal, normal * 2 })
@@ -501,7 +502,7 @@ namespace Frameboise.Tests
             Equal(area, resized.State.Sheet, "a box resized to the border");
 
             // Clearly outside is on purpose.
-            foreach (ToolKind tool in new[] { ToolKind.Pencil, ToolKind.Rectangle, ToolKind.Ellipse, ToolKind.Arrow })
+            foreach (ToolKind tool in new[] { ToolKind.Pencil, ToolKind.Rectangle, ToolKind.Ellipse, ToolKind.Line, ToolKind.Arrow })
             {
                 EditorController c = With(tool, 4);
                 Drag(c, 300, 200, 530, 250);
@@ -602,6 +603,37 @@ namespace Frameboise.Tests
             {
                 var tiny = new ArrowElement(new Point(50, 50), new Point(50 + length, 50), 0.08, ToolStyle.DefaultFor(ToolKind.Arrow));
                 Check(!tiny.PaintedBounds.IsEmpty && !double.IsNaN(tiny.PaintedBounds.Width), "a tiny arrow is still something");
+            }
+        }
+
+        private static void Lines()
+        {
+            EditorController c = New();
+            Check(c.KeyDown(Key.L, ModifierKeys.None) && c.Tool == ToolKind.Line, "its key");
+            c.ChangeStyle(s => s.WithColor("#FF2F80ED").WithSize(6).WithLine(LineStyle.Dashed));
+            Drag(c, 100, 400, 300, 412, ModifierKeys.Shift);
+            var line = (LineElement)c.Selected;
+            Check(Math.Abs(line.End.Y - 400) < 0.01, "Shift snaps the angle");
+            Check(line.Style.Color == "#FF2F80ED" && line.Style.Size == 6 && line.Style.Line == LineStyle.Dashed, "drawn with the options chosen");
+            Drag(c, line.End.X, line.End.Y, 350, 300);
+            line = (LineElement)c.Selected;
+            Check(line.Start == new Point(100, 400) && line.End == new Point(350, 300), "an end is dragged and the other stays");
+            Drag(c, 225, 350, 235, 370);
+            line = (LineElement)c.Selected;
+            Check(line.Start == new Point(110, 420) && line.End == new Point(360, 320), "dragged by its middle, it moves");
+            c.ChangeStyle(s => s.WithLine(LineStyle.Dotted));
+            Equal(LineStyle.Dotted, c.Styles[(int)ToolKind.Line].Line, "a change to the selected one is remembered");
+            Equal(1, c.State.Elements.Count, "still one line");
+
+            BitmapSource paper = Blank(500, 500);
+            int Pieces(LineStyle style, Point to) => Islands(PngEncoder.Bgr(Render(EditorState.For(paper).Add(
+                new LineElement(new Point(50, 50), to, ToolStyle.DefaultFor(ToolKind.Line).WithSize(8).WithLine(style))))), 500, 500);
+            Equal(1, Pieces(LineStyle.Solid, new Point(450, 200)), "solid: one piece");
+            Check(Pieces(LineStyle.Dashed, new Point(450, 200)) > 5, "dashed: several");
+            Check(Pieces(LineStyle.Dotted, new Point(450, 200)) > Pieces(LineStyle.Dashed, new Point(450, 200)), "dotted: more");
+            foreach (LineStyle style in Enum.GetValues(typeof(LineStyle)))
+            {
+                Equal(1, Pieces(style, new Point(50, 50)), style + ": with no length, a dot");
             }
         }
 
