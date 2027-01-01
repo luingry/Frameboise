@@ -12,7 +12,8 @@
       "version": "0.9.0",
       "notes": [
         "New Line tool (L): a straight line, solid, dashed or dotted, in any color and thickness. Shift snaps its angle.",
-        "Right-clicking an open screenshot now asks before discarding it."
+        "Right-clicking an open screenshot now asks before discarding it.",
+        "With the animations of Windows turned off, answering a question with Esc right away no longer leaves the editor stuck."
       ]
     },
     {

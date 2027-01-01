@@ -1,5 +1,12 @@
 # Errors and solutions
 
+## 2027-01-01: with the animations of Windows off, a question closed at once stays open and invisible
+
+- **Symptom:** `timed out: Esc keeps the capture` on GitHub's runner only. In use: Esc right after the question appeared left it with opacity 0 but open, and the editor took no more keys or clicks.
+- **Cause:** `HideQuestion` collapses it in the `Completed` of the fade. With animations off the fade has no duration, and WPF does not always raise `Completed` for such a clock. Reproduced here with `Theme.Animates` false, `RenderMode.SoftwareOnly`, two processor cores and a window just opened: 22 times in 43.
+- **Fix:** `Theme.Fade` uses no animation when the duration is zero: it sets the value and posts the callback. `FloatWindow.Leave` closes its window the same way, so it had the same flaw.
+- **Prevention:** never let a state depend on the `Completed` of an animation that may take no time. Window tests of something that fades run with animations on and off.
+
 ## 2027-01-01: `Module: idle...` fails with "the engine is running"
 
 - **Symptom:** only when groups of tests run at the same time, in more than one process.

@@ -33,7 +33,19 @@ namespace Frameboise.Ui
         /// <summary>Fades to a value from wherever the opacity is now.</summary>
         public static void Fade(UIElement element, double to, string duration = "Motion.Normal", Action then = null)
         {
-            var fade = new DoubleAnimation(to, Duration(duration)) { EasingFunction = Ease("Ease.Out") };
+            Duration time = Duration(duration);
+            if (time.TimeSpan == TimeSpan.Zero)
+            {
+                // No clock: WPF does not always report the end of one that takes no time, and something may wait for it.
+                element.BeginAnimation(UIElement.OpacityProperty, null);
+                element.Opacity = to;
+                if (then != null)
+                {
+                    element.Dispatcher.BeginInvoke(then);
+                }
+                return;
+            }
+            var fade = new DoubleAnimation(to, time) { EasingFunction = Ease("Ease.Out") };
             if (then != null)
             {
                 fade.Completed += (s, e) => then();
